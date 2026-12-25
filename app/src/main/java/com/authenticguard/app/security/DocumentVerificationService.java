@@ -1,9 +1,8 @@
 package com.authenticguard.app.security;
 
 /**
- * Verifies the cryptographic signature of a parsed document using a locally
- * trusted issuer-key registry. This deliberately does not claim revocation
- * or duplicate-use status; those require a separate status service/ledger.
+ * Verifies a parsed document using a locally trusted issuer-key registry.
+ * Revocation and duplicate-use status are separate checks and are not claimed here.
  */
 public final class DocumentVerificationService {
     public interface TrustedKeyRegistry {
@@ -15,7 +14,8 @@ public final class DocumentVerificationService {
         VALID_SIGNATURE,
         UNKNOWN_ISSUER_KEY,
         INVALID_SIGNATURE,
-        MALFORMED_DOCUMENT
+        MALFORMED_DOCUMENT,
+        TRUST_REGISTRY_ERROR
     }
 
     private final TrustedKeyRegistry keyRegistry;
@@ -33,7 +33,12 @@ public final class DocumentVerificationService {
             return Result.MALFORMED_DOCUMENT;
         }
 
-        byte[] publicKey = keyRegistry.findTrustedPublicKey(envelope.getKeyId());
+        final byte[] publicKey;
+        try {
+            publicKey = keyRegistry.findTrustedPublicKey(envelope.getKeyId());
+        } catch (RuntimeException exception) {
+            return Result.TRUST_REGISTRY_ERROR;
+        }
         if (publicKey == null || publicKey.length == 0) {
             return Result.UNKNOWN_ISSUER_KEY;
         }
