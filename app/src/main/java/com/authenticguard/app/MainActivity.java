@@ -10,9 +10,11 @@ import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import com.authenticguard.app.security.DocumentVerificationService;
+import com.authenticguard.app.security.LocalScanHistory;
 import com.authenticguard.app.security.SignedDocumentEnvelope;
 import com.google.zxing.integration.android.IntentIntegrator;
 import com.google.zxing.integration.android.IntentResult;
@@ -20,6 +22,7 @@ import com.google.zxing.integration.android.IntentResult;
 public class MainActivity extends Activity {
     private TextView status;
     private EditText scannedPayload;
+    private LocalScanHistory scanHistory;
 
     private int dp(float value) {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
@@ -40,6 +43,8 @@ public class MainActivity extends Activity {
         EditText input = new EditText(this);
         input.setHint(hint);
         input.setTextSize(14);
+        input.setMinLines(3);
+        input.setGravity(Gravity.TOP | Gravity.RIGHT);
         input.setPadding(dp(14), dp(10), dp(14), dp(10));
         return input;
     }
@@ -47,6 +52,8 @@ public class MainActivity extends Activity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        scanHistory = new LocalScanHistory(this);
+
         int navy = Color.rgb(19, 39, 67);
         int blue = Color.rgb(31, 91, 150);
         int ink = Color.rgb(42, 53, 66);
@@ -79,7 +86,7 @@ public class MainActivity extends Activity {
 
         scannedPayload = field("أو الصق بيانات QR هنا");
         LinearLayout.LayoutParams payloadParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(110));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(118));
         payloadParams.topMargin = dp(12);
         page.addView(scannedPayload, payloadParams);
 
@@ -93,8 +100,9 @@ public class MainActivity extends Activity {
 
         status = text("جاهز لمسح رمز QR أو إدخال بياناته", 14, muted, false);
         status.setBackgroundColor(Color.rgb(232, 238, 245));
+        status.setMinHeight(dp(120));
         LinearLayout.LayoutParams statusParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(86));
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         statusParams.topMargin = dp(16);
         page.addView(status, statusParams);
 
@@ -110,15 +118,20 @@ public class MainActivity extends Activity {
 
         verify.setOnClickListener(v -> inspectEnvelope());
 
-        TextView note = text("ملاحظة: لا يُعلن المستند أصليًا إلا بعد مطابقة توقيعه بمفتاح جهة إصدار موثوق.", 12, muted, false);
-        LinearLayout.LayoutParams noteParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(72));
-        noteParams.topMargin = dp(12);
-        page.addView(note, noteParams);
+        TextView note = text(
+                "تنبيه: الفحص المحلي لا يثبت أن المستند لم يُستخدم في جهاز آخر. ولا تُثبت الأصالة إلا بمفتاح جهة إصدار موثوق.",
+                12, muted, false);
+        note.setMinHeight(dp(76));
+        page.addView(note, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        page.addView(text("نسخة تطويرية 0.2.0", 12, muted, false),
+        page.addView(text("نسخة تطويرية 0.3.0", 12, muted, false),
                 new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(42)));
-        setContentView(page);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.addView(page);
+        setContentView(scroll);
     }
 
     private void inspectEnvelope() {
@@ -127,21 +140,50 @@ public class MainActivity extends Activity {
             showStatus("امسح رمز QR أو أدخل بيانات المستند أولاً", Color.rgb(166, 75, 45));
             return;
         }
+
+        final SignedDocumentEnvelope envelope;
         try {
-            SignedDocumentEnvelope envelope = SignedDocumentEnvelope.parse(value);
-            DocumentVerificationService service = new DocumentVerificationService(
-                    keyId -> null /* No issuer keys are provisioned in this build. */);
-            DocumentVerificationService.Result result = service.verify(value);
-            if (result == DocumentVerificationService.Result.UNKNOWN_ISSUER_KEY) {
-                showStatus("صيغة المستند سليمة، لكن جهة الإصدار غير موثوقة بعد. لا يمكن تأكيد الأصالة.", Color.rgb(166, 105, 25));
-            } else if (result == DocumentVerificationService.Result.VALID_SIGNATURE) {
-                showStatus("التوقيع صحيح.", Color.rgb(35, 120, 70));
-            } else {
-                showStatus("تعذر التحقق: " + result.name(), Color.rgb(166, 75, 45));
-            }
+            envelope = SignedDocumentEnvelope.parse(value);
         } catch (IllegalArgumentException exception) {
-            showStatus("رمز غير صالح أو بصيغة غير مدعومة.", Color.rgb(166, 75, 45));
+            showStatus("رمز غير صالح أو بصيغة غير مدعومة. لم يتم تسجيله كمستند قابل للتحقق.",
+                    Color.rgb(166, 75, 45));
+            return;
         }
+
+        DocumentVerificationService service = new DocumentVerificationService(
+                keyId -> null /* No issuer keys are provisioned in this build. */);
+        DocumentVerificationService.Result result = service.verify(value);
+
+        LocalScanHistory.ScanRecord record = scanHistory.record(envelope.getDocumentId());
+        StringBuilder message = new StringBuilder();
+        message.append("رقم المستند: ").append(envelope.getDocumentId()).append('\n');
+        message.append("جهة/مفتاح الإصدار: ").append(envelope.getKeyId()).append('\n');
+        message.append("القيمة بوحداتها الصغرى: ").append(envelope.getAmountMinorUnits())
+                .append(' ').append(envelope.getCurrency()).append('\n');
+
+        if (result == DocumentVerificationService.Result.UNKNOWN_ISSUER_KEY) {
+            message.append("النتيجة: جهة الإصدار غير موجودة في قائمة الثقة. الأصالة غير مؤكدة.");
+            showStatus(message.toString(), Color.rgb(166, 105, 25));
+        } else if (result == DocumentVerificationService.Result.VALID_SIGNATURE) {
+            message.append("النتيجة: التوقيع صحيح.");
+            showStatus(message.toString(), Color.rgb(35, 120, 70));
+        } else if (result == DocumentVerificationService.Result.INVALID_SIGNATURE) {
+            message.append("النتيجة: التوقيع غير صحيح؛ قد تكون البيانات عُدّلت.");
+            showStatus(message.toString(), Color.rgb(166, 75, 45));
+        } else {
+            message.append("النتيجة: تعذر التحقق (").append(result.name()).append(").");
+            showStatus(message.toString(), Color.rgb(166, 75, 45));
+        }
+
+        if (!record.isSaved()) {
+            message.append("\nتعذر حفظ سجل الفحص محليًا؛ تحقق من مساحة الجهاز.");
+        } else if (record.getPreviousCount() > 0) {
+            message.append("\nتنبيه: سبق فحص هذا المستند على هذا الجهاز ")
+                    .append(record.getPreviousCount()).append(" مرة. هذا لا يكشف استخدامه على أجهزة أخرى.");
+        } else {
+            message.append("\nتم حفظ أول فحص لهذا المستند على هذا الجهاز.");
+        }
+        status.setText(message.toString());
     }
 
     private void showStatus(String message, int color) {
