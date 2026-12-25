@@ -57,22 +57,46 @@ jobs:
           "$SDKMANAGER" "system-images;android-32;google_apis;x86_64"
           echo "no" | "$AVDMANAGER" create avd -n authentic_guard_api32 -k "system-images;android-32;google_apis;x86_64" --device "pixel_2" --force
 
-          nohup "$EMULATOR" -avd authentic_guard_api32 -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim > /tmp/authentic-guard-emulator.log 2>&1 &
-          adb wait-for-device
+          nohup "$EMULATOR" -avd authentic_guard_api32 -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -wipe-data > /tmp/authentic-guard-emulator.log 2>&1 &
+          EMULATOR_PID=$!
 
+          echo "Waiting for emulator device (bounded wait)..."
+          if ! timeout 120 adb wait-for-device; then
+            echo "adb did not report a device within 120 seconds."
+            cat /tmp/authentic-guard-emulator.log || true
+            exit 1
+          fi
+
+          BOOTED="0"
           for attempt in $(seq 1 120); do
-            BOOTED="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              echo "Emulator process exited unexpectedly."
+              cat /tmp/authentic-guard-emulator.log || true
+              adb devices -l || true
+              exit 1
+            fi
+            BOOTED="$(timeout 15 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
             if [ "$BOOTED" = "1" ]; then
               break
             fi
             sleep 5
           done
 
-          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+          if [ "$BOOTED" != "1" ]; then
+            echo "Android did not finish booting within 10 minutes."
+            adb devices -l || true
+            adb logcat -d -t 500 || true
+            cat /tmp/authentic-guard-emulator.log || true
+            exit 1
+          fi
+
+          echo "Emulator booted. Installing APK..."
           adb install -r app/build/outputs/apk/debug/app-debug.apk
           adb shell monkey -p com.authenticguard.guard 1
           sleep 5
-          adb shell pidof com.authenticguard.guard
+          PID="$(adb shell pidof com.authenticguard.guard)"
+          test -n "$PID"
+          echo "Authentic Guard process is running: $PID"
 
       - name: Verify APK structure, package, alignment and signature
         shell: bash
