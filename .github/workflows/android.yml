@@ -9,8 +9,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: authentic-guard-android-build
-  cancel-in-progress: true
+  group: authentic-guard-android-${{ github.run_id }}
+  cancel-in-progress: false
 
 jobs:
   build:
