@@ -42,14 +42,39 @@ jobs:
       - name: Build APK
         run: gradle --no-daemon assembleDebug
 
-      - name: Verify APK package and signature
+      - name: Verify APK structure, package, alignment and signature
+        shell: bash
         run: |
+          set -euo pipefail
           APK="app/build/outputs/apk/debug/app-debug.apk"
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          ZIPALIGN="$ANDROID_HOME/build-tools/35.0.0/zipalign"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+
           test -s "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | head -n 5
-          sha256sum "$APK"
+          echo "=== APK size and SHA-256 ==="
           ls -lh "$APK"
+          sha256sum "$APK"
+
+          echo "=== APK package metadata ==="
+          BADGING="$("$AAPT" dump badging "$APK")"
+          printf '%s\n' "$BADGING"
+          grep -F "package: name='com.authenticguard.mobile'" <<< "$BADGING"
+          grep -F "versionCode='4'" <<< "$BADGING"
+          grep -F "versionName='0.1.3'" <<< "$BADGING"
+          grep -F "sdkVersion:'23'" <<< "$BADGING"
+          grep -F "targetSdkVersion:'32'" <<< "$BADGING"
+          grep -F "application-label:'Authentic Guard'" <<< "$BADGING"
+          grep -F "launchable-activity: name='com.authenticguard.app.MainActivity'" <<< "$BADGING"
+
+          echo "=== ZIP alignment ==="
+          "$ZIPALIGN" -c -v 4 "$APK"
+
+          echo "=== APK signing verification and certificate ==="
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+
+          echo "=== Manifest tree ==="
+          "$AAPT" dump xmltree "$APK" AndroidManifest.xml | head -n 100
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
