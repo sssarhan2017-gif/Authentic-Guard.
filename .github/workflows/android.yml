@@ -18,7 +18,7 @@ jobs:
     permissions:
       contents: write
     runs-on: ubuntu-22.04
-    timeout-minutes: 20
+    timeout-minutes: 35
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -44,6 +44,19 @@ jobs:
 
       - name: Build APK
         run: gradle --no-daemon testDebugUnitTest assembleDebug
+
+      - name: Install and launch on Android 12 emulator
+        uses: ReactiveCircus/android-emulator-runner@bc6881294d70f2a1aaa232c6811e34c993376731
+        with:
+          api-level: 32
+          target: default
+          arch: x86_64
+          profile: pixel_2
+          script: |
+            adb install -r app/build/outputs/apk/debug/app-debug.apk
+            adb shell monkey -p com.authenticguard.guard 1
+            sleep 5
+            adb shell pidof com.authenticguard.guard
 
       - name: Verify APK structure, package, alignment and signature
         shell: bash
