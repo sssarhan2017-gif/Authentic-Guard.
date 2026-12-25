@@ -6,15 +6,17 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: authentic-guard-android-build
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   build:
     name: Build debug APK
+    permissions:
+      contents: write
     runs-on: ubuntu-22.04
     timeout-minutes: 20
     steps:
@@ -36,6 +38,7 @@ jobs:
       - name: Install Gradle
         run: |
           curl -fsSL https://services.gradle.org/distributions/gradle-8.9-bin.zip -o /tmp/gradle.zip
+          echo "d725d707bfabd4dfdc958c624003b3c80accc03f7037b5122c4b1d0ef15cecab  /tmp/gradle.zip" | sha256sum -c -
           unzip -q /tmp/gradle.zip -d /opt
           echo "/opt/gradle-8.9/bin" >> "$GITHUB_PATH"
 
@@ -60,8 +63,8 @@ jobs:
           BADGING="$("$AAPT" dump badging "$APK")"
           printf '%s\n' "$BADGING"
           grep -F "package: name='com.authenticguard.guard'" <<< "$BADGING"
-          grep -F "versionCode='1'" <<< "$BADGING"
-          grep -F "versionName='0.1.4'" <<< "$BADGING"
+          grep -F "versionCode='5'" <<< "$BADGING"
+          grep -F "versionName='0.1.5'" <<< "$BADGING"
           grep -F "sdkVersion:'23'" <<< "$BADGING"
           grep -F "targetSdkVersion:'32'" <<< "$BADGING"
           grep -F "application-label:'Authentic Guard'" <<< "$BADGING"
