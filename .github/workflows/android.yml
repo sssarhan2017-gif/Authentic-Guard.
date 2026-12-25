@@ -8,10 +8,15 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: authentic-guard-android-build
+  cancel-in-progress: true
+
 jobs:
   build:
     name: Build debug APK
     runs-on: ubuntu-22.04
+    timeout-minutes: 20
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -46,6 +51,7 @@ jobs:
           profile: pixel_2
           emulator-options: -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect
           disable-animations: true
+          emulator-wait-timeout: 300
           script: |
             adb install -r app/build/outputs/apk/debug/app-debug.apk
             adb shell monkey -p com.authenticguard.mobile 1
