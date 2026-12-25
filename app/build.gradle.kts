@@ -9,11 +9,24 @@ android {
     defaultConfig {
         applicationId = "com.authenticguard.mobile"
         minSdk = 23
-        // Keep broad compatibility with Android 12 devices while the app is in its
-        // initial testing stage. This does not change the minimum supported OS.
         targetSdk = 32
-        versionCode = 3
-        versionName = "0.1.2"
+        versionCode = 4
+        versionName = "0.1.3"
+    }
+
+    // Explicitly enable both legacy and modern APK signatures for
+    // compatibility with Android package installers.
+    signingConfigs {
+        getByName("debug") {
+            enableV1Signing = true
+            enableV2Signing = true
+        }
+    }
+
+    buildTypes {
+        getByName("debug") {
+            signingConfig = signingConfigs.getByName("debug")
+        }
     }
 
     compileOptions {
