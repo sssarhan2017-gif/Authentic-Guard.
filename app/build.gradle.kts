@@ -7,11 +7,11 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.authenticguard.mobile"
+        applicationId = "com.authenticguard.guard"
         minSdk = 23
         targetSdk = 32
-        versionCode = 4
-        versionName = "0.1.3"
+        versionCode = 1
+        versionName = "0.1.4"
     }
 
     // Explicitly enable both legacy and modern APK signatures for
