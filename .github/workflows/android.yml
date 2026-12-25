@@ -18,7 +18,7 @@ jobs:
     permissions:
       contents: write
     runs-on: ubuntu-22.04
-    timeout-minutes: 35
+    timeout-minutes: 45
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
@@ -54,19 +54,24 @@ jobs:
           EMULATOR="$ANDROID_HOME/emulator/emulator"
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 
-          # GitHub-hosted Linux runners may expose KVM without granting the runner user access.
-          # Grant access when the device exists so the x86_64 emulator can use hardware acceleration.
+          # Prefer KVM, but explicitly fall back to software emulation when runner permissions
+          # or the virtual device prevent hardware acceleration.
+          EMULATOR_ACCEL="off"
           if [ -e /dev/kvm ]; then
-            sudo chmod 666 /dev/kvm
+            sudo chmod 666 /dev/kvm || true
             ls -l /dev/kvm
-          else
-            echo "KVM device is unavailable on this runner."
+            if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
+              EMULATOR_ACCEL="on"
+            fi
           fi
+          echo "Emulator acceleration mode: $EMULATOR_ACCEL"
+          id
+          test "$EMULATOR_ACCEL" = "off" || test -r /dev/kvm -a -w /dev/kvm
 
           "$SDKMANAGER" "system-images;android-32;google_apis;x86_64"
           echo "no" | "$AVDMANAGER" create avd -n authentic_guard_api32 -k "system-images;android-32;google_apis;x86_64" --device "pixel_2" --force
 
-          nohup "$EMULATOR" -avd authentic_guard_api32 -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -wipe-data > /tmp/authentic-guard-emulator.log 2>&1 &
+          nohup "$EMULATOR" -avd authentic_guard_api32 -accel "$EMULATOR_ACCEL" -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -wipe-data > /tmp/authentic-guard-emulator.log 2>&1 &
           EMULATOR_PID=$!
 
           echo "Waiting for emulator device (bounded wait)..."
