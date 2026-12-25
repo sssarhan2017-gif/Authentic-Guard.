@@ -106,7 +106,7 @@ public class MainActivity extends Activity {
             }
         });
 
-        TextView footer = text("نسخة تأسيسية 0.1.3", 12, muted, false);
+        TextView footer = text("نسخة تأسيسية 0.1.5", 12, muted, false);
         LinearLayout.LayoutParams footerParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(52));
         footerParams.topMargin = dp(20);
