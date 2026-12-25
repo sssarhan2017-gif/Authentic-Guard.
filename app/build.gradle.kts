@@ -10,8 +10,8 @@ android {
         applicationId = "com.authenticguard.guard"
         minSdk = 23
         targetSdk = 32
-        versionCode = 1
-        versionName = "0.1.4"
+        versionCode = 5
+        versionName = "0.1.5"
     }
 
     // Explicitly enable both legacy and modern APK signatures for
