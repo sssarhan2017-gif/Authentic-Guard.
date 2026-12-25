@@ -66,7 +66,13 @@ public final class LocalScanHistory {
             }
         }
         if (records.size() <= MAX_RECORDS) return;
-        Collections.sort(records, Comparator.comparingLong(item -> item.lastSeen));
+        Collections.sort(records, new Comparator<RecordKey>() {
+            @Override
+            public int compare(RecordKey left, RecordKey right) {
+                return left.lastSeen < right.lastSeen ? -1
+                        : (left.lastSeen == right.lastSeen ? 0 : 1);
+            }
+        });
         SharedPreferences.Editor editor = preferences.edit();
         int remove = records.size() - MAX_RECORDS;
         for (RecordKey item : records) {
