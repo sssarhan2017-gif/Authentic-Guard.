@@ -61,14 +61,14 @@ jobs:
           adb wait-for-device
 
           for attempt in $(seq 1 120); do
-            BOOTED="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\\r')"
+            BOOTED="$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')"
             if [ "$BOOTED" = "1" ]; then
               break
             fi
             sleep 5
           done
 
-          test "$(adb shell getprop sys.boot_completed | tr -d '\\r')" = "1"
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
           adb install -r app/build/outputs/apk/debug/app-debug.apk
           adb shell monkey -p com.authenticguard.guard 1
           sleep 5
