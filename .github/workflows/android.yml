@@ -54,6 +54,15 @@ jobs:
           EMULATOR="$ANDROID_HOME/emulator/emulator"
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 
+          # GitHub-hosted Linux runners may expose KVM without granting the runner user access.
+          # Grant access when the device exists so the x86_64 emulator can use hardware acceleration.
+          if [ -e /dev/kvm ]; then
+            sudo chmod 666 /dev/kvm
+            ls -l /dev/kvm
+          else
+            echo "KVM device is unavailable on this runner."
+          fi
+
           "$SDKMANAGER" "system-images;android-32;google_apis;x86_64"
           echo "no" | "$AVDMANAGER" create avd -n authentic_guard_api32 -k "system-images;android-32;google_apis;x86_64" --device "pixel_2" --force
 
