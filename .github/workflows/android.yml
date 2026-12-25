@@ -52,6 +52,7 @@ jobs:
           SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           AVDMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
           EMULATOR="$ANDROID_HOME/emulator/emulator"
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 
           "$SDKMANAGER" "system-images;android-32;google_apis;x86_64"
           echo "no" | "$AVDMANAGER" create avd -n authentic_guard_api32 -k "system-images;android-32;google_apis;x86_64" --device "pixel_2" --force
