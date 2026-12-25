@@ -9,9 +9,11 @@ android {
     defaultConfig {
         applicationId = "com.authenticguard.app"
         minSdk = 23
-        targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        // Keep broad compatibility with Android 12 devices while the app is in its
+        // initial testing stage. This does not change the minimum supported OS.
+        targetSdk = 32
+        versionCode = 2
+        versionName = "0.1.1"
     }
 
     compileOptions {
