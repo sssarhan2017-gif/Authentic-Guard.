@@ -1,4 +1,5 @@
 import base64
+import json
 import secrets
 from datetime import datetime, timezone
 
@@ -75,6 +76,26 @@ def test_register_check_redeem_and_reject_second_terminal_use(client):
     assert status.json()["payload"]["status"] == "ISSUED"
     assert status.json()["payload"]["nonce"] == body["nonce"]
     assert status.json()["signatureAlgorithm"] == "Ed25519"
+    signed_fields = {
+        "payload": status.json()["payload"],
+        "serviceKeyId": status.json()["serviceKeyId"],
+        "signatureAlgorithm": status.json()["signatureAlgorithm"],
+    }
+    signature = base64.urlsafe_b64decode(status.json()["signature"] + "==")
+    private_key_public = Ed25519PrivateKey.from_private_bytes(
+        base64.b64decode(__import__("os").environ["STATUS_SIGNING_PRIVATE_KEY_B64"])
+    ).public_key()
+    canonical = json.dumps(
+        signed_fields, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+    private_key_public.verify(signature, canonical)
+    tampered_fields = dict(signed_fields)
+    tampered_fields["serviceKeyId"] = "ATTACKER_KEY"
+    tampered_canonical = json.dumps(
+        tampered_fields, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+    with pytest.raises(Exception):
+        private_key_public.verify(signature, tampered_canonical)
 
     redemption = {
         "issuerId": "ORG_01",
