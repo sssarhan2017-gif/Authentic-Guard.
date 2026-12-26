@@ -154,36 +154,40 @@ public class MainActivity extends Activity {
         DocumentVerificationService service = new DocumentVerificationService(TrustedIssuerKeyRegistry.empty());
         DocumentVerificationService.Result result = service.verify(value);
 
-        LocalScanHistory.ScanRecord record = scanHistory.record(envelope.getDocumentId());
         StringBuilder message = new StringBuilder();
         message.append("رقم المستند: ").append(envelope.getDocumentId()).append('\n');
         message.append("جهة/مفتاح الإصدار: ").append(envelope.getKeyId()).append('\n');
         message.append("القيمة بوحداتها الصغرى: ").append(envelope.getAmountMinorUnits())
                 .append(' ').append(envelope.getCurrency()).append('\n');
 
+        int resultColor;
         if (result == DocumentVerificationService.Result.UNKNOWN_ISSUER_KEY) {
             message.append("النتيجة: جهة الإصدار غير موجودة في قائمة الثقة. الأصالة غير مؤكدة.");
-            showStatus(message.toString(), Color.rgb(166, 105, 25));
+            message.append("\nلم يُسجل المستند في سجل المستندات الموثقة.");
+            resultColor = Color.rgb(166, 105, 25);
         } else if (result == DocumentVerificationService.Result.VALID_SIGNATURE) {
             message.append("النتيجة: التوقيع صحيح.");
-            showStatus(message.toString(), Color.rgb(35, 120, 70));
+            LocalScanHistory.ScanRecord record = scanHistory.record(envelope.getDocumentId());
+            if (!record.isSaved()) {
+                message.append("\nتعذر حفظ سجل المستند الموثق محليًا؛ تحقق من مساحة الجهاز.");
+            } else if (record.getPreviousCount() > 0) {
+                message.append("\nتنبيه: سبق التحقق من هذا المستند على هذا الجهاز ")
+                        .append(record.getPreviousCount()).append(" مرة. هذا لا يكشف استخدامه على أجهزة أخرى.");
+            } else {
+                message.append("\nتم حفظ أول تحقق صحيح لهذا المستند على هذا الجهاز.");
+            }
+            resultColor = Color.rgb(35, 120, 70);
         } else if (result == DocumentVerificationService.Result.INVALID_SIGNATURE) {
             message.append("النتيجة: التوقيع غير صحيح؛ قد تكون البيانات عُدّلت.");
-            showStatus(message.toString(), Color.rgb(166, 75, 45));
+            message.append("\nلم يُسجل المستند في سجل المستندات الموثقة.");
+            resultColor = Color.rgb(166, 75, 45);
         } else {
             message.append("النتيجة: تعذر التحقق (").append(result.name()).append(").");
-            showStatus(message.toString(), Color.rgb(166, 75, 45));
+            message.append("\nلم يُسجل المستند في سجل المستندات الموثقة.");
+            resultColor = Color.rgb(166, 75, 45);
         }
 
-        if (!record.isSaved()) {
-            message.append("\nتعذر حفظ سجل الفحص محليًا؛ تحقق من مساحة الجهاز.");
-        } else if (record.getPreviousCount() > 0) {
-            message.append("\nتنبيه: سبق فحص هذا المستند على هذا الجهاز ")
-                    .append(record.getPreviousCount()).append(" مرة. هذا لا يكشف استخدامه على أجهزة أخرى.");
-        } else {
-            message.append("\nتم حفظ أول فحص لهذا المستند على هذا الجهاز.");
-        }
-        status.setText(message.toString());
+        showStatus(message.toString(), resultColor);
     }
 
     private void showStatus(String message, int color) {
