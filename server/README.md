@@ -1,0 +1,47 @@
+# Authentic Guard Status Service (Alpha)
+
+This is a runnable backend implementation for a **single authoritative service deployment**. It is not yet integrated into the Android app and is not a production deployment.
+
+## Capabilities
+
+- Register a document under an authenticated issuer.
+- Check current status with a nonce-bound Ed25519-signed response.
+- Atomically redeem a document once, with idempotent retries.
+- Revoke an issued document with an auditable event.
+- Enforce stable issuer identity and terminal-specific credentials.
+- Use PostgreSQL in deployment; SQLite is for local development/tests.
+
+## Run locally
+
+```bash
+cd server
+python -m venv .venv
+. .venv/bin/activate
+pip install -r requirements.txt
+export DATABASE_URL=sqlite:///./authentic_guard.db
+export STATUS_SIGNING_PRIVATE_KEY_B64="$(python -c 'import base64,secrets; print(base64.b64encode(secrets.token_bytes(32)).decode())')"
+uvicorn app.main:app --host 127.0.0.1 --port 8000
+```
+
+Generate the service public key for client pinning using the same private key bytes and Ed25519 tooling; keep the private key only in server secret storage. Never put it in the Android APK or Git repository.
+
+## Bootstrap credentials
+
+Create a one-off admin provisioning script or insert issuer and terminal token hashes through a controlled operator process before use. Store only SHA-256 hashes of high-entropy random bearer tokens in the database. Give each issuer and terminal a different token. Do not expose registration or provisioning endpoints publicly.
+
+## Endpoints
+
+- `GET /health`
+- `POST /v1/documents/register` — issuer bearer token
+- `POST /v1/documents/status` — signed public status response
+- `POST /v1/documents/redeem` — terminal bearer token
+- `POST /v1/documents/revoke` — issuer bearer token
+
+## Important limitations before production
+
+- Android does not yet call this service or verify its Ed25519 response.
+- This alpha requires TLS termination at a trusted reverse proxy.
+- Production must use PostgreSQL, managed secret storage, backups, monitoring, rate limiting, and audit-log retention controls.
+- Configure a stable Ed25519 signing key and publish its public key through a trusted app release.
+- Add integration tests against PostgreSQL and a two-terminal concurrency test before production use.
+- SQLite local mode is not suitable for multiple service instances.
