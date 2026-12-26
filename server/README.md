@@ -19,11 +19,12 @@ python -m venv .venv
 . .venv/bin/activate
 pip install -r requirements.txt
 export DATABASE_URL=sqlite:///./authentic_guard.db
-export STATUS_SIGNING_PRIVATE_KEY_B64="$(python -c 'import base64,secrets; print(base64.b64encode(secrets.token_bytes(32)).decode())')"
+export STATUS_SIGNING_PRIVATE_KEY_B64="$(python -c 'import base64; from cryptography.hazmat.primitives.asymmetric import ec; from cryptography.hazmat.primitives import serialization; k=ec.generate_private_key(ec.SECP256R1()); d=k.private_bytes(serialization.Encoding.DER, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()); print(base64.b64encode(d).decode())')"
+export STATUS_SIGNING_KEY_ID=STATUS_DEV_1
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Export the matching ECDSA P-256 public key in X.509 SubjectPublicKeyInfo DER format for client pinning. The Android verifier expects this public-key encoding and SHA256withECDSA signatures. Keep the private key only in server secret storage; never put it in the Android APK or Git repository.
+The command above generates a valid temporary ECDSA P-256 PKCS#8 DER private key for local development; the previous raw-random-byte example was not a valid encoded EC private key. For a client pin, export the matching public key as X.509 SubjectPublicKeyInfo DER from the same key. Keep production private keys in server secret storage; never put them in the Android APK or Git repository. Never use a temporary development key for a production deployment.
 
 ## Container deployment (private host)
 
@@ -45,7 +46,7 @@ Registration accepts the signed QR envelope itself. The service parses the exact
 
 ## Bootstrap credentials
 
-Create a one-off admin provisioning script or insert issuer and terminal token hashes through a controlled operator process before use. Store only SHA-256 hashes of high-entropy random bearer tokens in the database. Give each issuer and terminal a different token. Do not expose registration or provisioning endpoints publicly.
+Use `python scripts/provision_credential.py` from the server directory to provision an issuer or terminal through a controlled operator process before use. Store only SHA-256 hashes of high-entropy random bearer tokens in the database. Give each issuer and terminal a different token. Do not expose registration or provisioning endpoints publicly.
 
 ## Endpoints
 
