@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   build:
-    name: Build debug APK
+    name: Build and verify Android APK
     permissions:
       contents: write
     runs-on: ubuntu-22.04
@@ -42,10 +42,43 @@ jobs:
           unzip -q /tmp/gradle.zip -d /opt
           echo "/opt/gradle-8.9/bin" >> "$GITHUB_PATH"
 
-      - name: Build APK
+      - name: Prepare persistent release signing
+        id: release_signing
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${ANDROID_KEYSTORE_BASE64:-}" || -z "${ANDROID_KEYSTORE_PASSWORD:-}" || -z "${ANDROID_KEY_ALIAS:-}" || -z "${ANDROID_KEY_PASSWORD:-}" ]]; then
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            echo "Persistent release signing is not configured; building the debug test APK only."
+            exit 0
+          fi
+
+          KEYSTORE_PATH="$RUNNER_TEMP/authentic-guard-release.jks"
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$KEYSTORE_PATH"
+          test -s "$KEYSTORE_PATH"
+          chmod 600 "$KEYSTORE_PATH"
+          echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+          echo "Persistent release keystore loaded from protected Actions secret."
+
+      - name: Build and test debug APK
         run: gradle --no-daemon testDebugUnitTest assembleDebug
 
-      - name: Install and launch on Android 12 emulator
+      - name: Build signed release APK
+        if: steps.release_signing.outputs.ready == 'true'
+        env:
+          ANDROID_KEYSTORE_PATH: ${{ env.ANDROID_KEYSTORE_PATH }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: gradle --no-daemon assembleRelease
+
+      - name: Install and launch debug APK on Android 12 emulator
         shell: bash
         run: |
           set -euo pipefail
@@ -54,19 +87,12 @@ jobs:
           EMULATOR="$ANDROID_HOME/emulator/emulator"
           export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 
-          # Prefer KVM, but explicitly fall back to software emulation when runner permissions
-          # or the virtual device prevent hardware acceleration.
           EMULATOR_ACCEL="off"
           if [ -e /dev/kvm ]; then
             sudo chmod 666 /dev/kvm || true
-            ls -l /dev/kvm
-            if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
-              EMULATOR_ACCEL="on"
-            fi
+            if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then EMULATOR_ACCEL="on"; fi
           fi
           echo "Emulator acceleration mode: $EMULATOR_ACCEL"
-          id
-          test "$EMULATOR_ACCEL" = "off" || test -r /dev/kvm -a -w /dev/kvm
 
           "$SDKMANAGER" "system-images;android-32;google_apis;x86_64"
           echo "no" | "$AVDMANAGER" create avd -n authentic_guard_api32 -k "system-images;android-32;google_apis;x86_64" --device "pixel_2" --force
@@ -74,9 +100,7 @@ jobs:
           nohup "$EMULATOR" -avd authentic_guard_api32 -accel "$EMULATOR_ACCEL" -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -wipe-data > /tmp/authentic-guard-emulator.log 2>&1 &
           EMULATOR_PID=$!
 
-          echo "Waiting for emulator device (bounded wait)..."
           if ! timeout 120 adb wait-for-device; then
-            echo "adb did not report a device within 120 seconds."
             cat /tmp/authentic-guard-emulator.log || true
             exit 1
           fi
@@ -84,35 +108,33 @@ jobs:
           BOOTED="0"
           for attempt in $(seq 1 120); do
             if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
-              echo "Emulator process exited unexpectedly."
               cat /tmp/authentic-guard-emulator.log || true
-              adb devices -l || true
               exit 1
             fi
             BOOTED="$(timeout 15 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
-            if [ "$BOOTED" = "1" ]; then
-              break
-            fi
+            if [ "$BOOTED" = "1" ]; then break; fi
             sleep 5
           done
 
           if [ "$BOOTED" != "1" ]; then
-            echo "Android did not finish booting within 10 minutes."
-            adb devices -l || true
             adb logcat -d -t 500 || true
             cat /tmp/authentic-guard-emulator.log || true
             exit 1
           fi
 
-          echo "Emulator booted. Installing APK..."
-          adb install -r app/build/outputs/apk/debug/app-debug.apk
+          APK="app/build/outputs/apk/debug/app-debug.apk"
+          adb install -r "$APK"
           adb shell monkey -p com.authenticguard.guard 1
           sleep 5
           PID="$(adb shell pidof com.authenticguard.guard)"
           test -n "$PID"
-          echo "Authentic Guard process is running: $PID"
+          echo "Debug app launched successfully: PID $PID"
 
-      - name: Verify APK structure, package, alignment and signature
+          # Exercise Android's replace-install path using the same signed package.
+          adb install -r "$APK"
+          echo "Replace-install check passed for the same signing identity."
+
+      - name: Verify debug APK structure, package, alignment and signature
         shell: bash
         run: |
           set -euo pipefail
@@ -122,11 +144,9 @@ jobs:
           APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
 
           test -s "$APK"
-          echo "=== APK size and SHA-256 ==="
           ls -lh "$APK"
           sha256sum "$APK"
 
-          echo "=== APK package metadata ==="
           BADGING="$("$AAPT" dump badging "$APK")"
           printf '%s\n' "$BADGING"
           grep -F "package: name='com.authenticguard.guard'" <<< "$BADGING"
@@ -137,16 +157,21 @@ jobs:
           grep -F "application-label:'Authentic Guard'" <<< "$BADGING"
           grep -F "launchable-activity: name='com.authenticguard.app.MainActivity'" <<< "$BADGING"
 
-          echo "=== ZIP alignment ==="
           "$ZIPALIGN" -c -v 4 "$APK"
-
-          echo "=== APK signing verification and certificate ==="
           "$APKSIGNER" verify --verbose --print-certs "$APK"
 
-          echo "=== Manifest tree ==="
-          "$AAPT" dump xmltree "$APK" AndroidManifest.xml | head -n 100
+      - name: Verify release APK signature
+        if: steps.release_signing.outputs.ready == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK="app/build/outputs/apk/release/app-release.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -v 4 "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
+          sha256sum "$APK"
 
-      - name: Upload APK
+      - name: Upload debug test APK
         uses: actions/upload-artifact@v4
         with:
           name: Authentic-Guard-debug-apk
@@ -154,12 +179,21 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Publish public APK download
+      - name: Upload signed release APK
+        if: steps.release_signing.outputs.ready == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: Authentic-Guard-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish public debug test download
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-debug-latest
           name: Authentic Guard - Latest Android Debug Build
-          body: Automated debug build. This is a test version, not a production-secure release.
+          body: Automated debug build for testing only. Not a production release.
           files: app/build/outputs/apk/debug/app-debug.apk
           overwrite_files: true
           make_latest: true
