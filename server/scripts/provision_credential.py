@@ -16,7 +16,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--issuer-id")
     parser.add_argument("--terminal-id")
-    parser.add_argument("--issuer-id", dest="terminal_issuer_id", help="Required issuer scope for a terminal")
+    parser.add_argument("--terminal-issuer-id", dest="terminal_issuer_id", help="Required issuer scope for a terminal")
     parser.add_argument("--issuer-key-id")
     parser.add_argument("--issuer-public-key-pem")
     args = parser.parse_args()
