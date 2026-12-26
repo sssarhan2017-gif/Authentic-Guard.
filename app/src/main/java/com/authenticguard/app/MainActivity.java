@@ -184,8 +184,8 @@ public class MainActivity extends Activity {
                 } else {
                     message.append("\nتم حفظ أول تحقق صحيح لهذا المستند على هذا الجهاز.");
                 }
+                resultColor = Color.rgb(35, 120, 70);
             }
-            resultColor = Color.rgb(35, 120, 70);
         } else if (result == DocumentVerificationService.Result.INVALID_SIGNATURE) {
             message.append("النتيجة: التوقيع غير صحيح؛ قد تكون البيانات عُدّلت.");
             message.append("\nلم يُسجل المستند في سجل المستندات الموثقة.");
