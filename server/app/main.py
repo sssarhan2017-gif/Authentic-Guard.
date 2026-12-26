@@ -2,12 +2,15 @@ import base64
 import hashlib
 import json
 import os
+import re
 import secrets
 from datetime import datetime, timezone
 from typing import Literal
 
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, ec
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric.utils import Prehashed
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select, text
@@ -15,7 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .db import Base, SessionLocal, engine
-from .models import AuditEvent, Document, Issuer, Redemption, Terminal
+from .models import AuditEvent, Document, Issuer, IssuerKey, Redemption, Terminal
 
 app = FastAPI(title="Authentic Guard Status Service", version="0.1.0")
 Base.metadata.create_all(bind=engine)
@@ -81,6 +84,10 @@ class StatusRequest(BaseModel):
     envelopeHash: str = Field(min_length=32, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
     nonce: str = Field(min_length=16, max_length=128)
 
+class RegisterRequest(BaseModel):
+    issuerId: str = Field(min_length=1, max_length=64)
+    signedEnvelope: str = Field(min_length=32, max_length=4096)
+
 class RedeemRequest(BaseModel):
     issuerId: str = Field(min_length=1, max_length=64)
     documentId: str = Field(min_length=1, max_length=128)
@@ -133,31 +140,69 @@ def document_status(body: StatusRequest, db: Session = Depends(get_db)):
         raise HTTPException(status_code=503, detail=str(exc))
 
 @app.post("/v1/documents/register")
-def register_document(body: StatusRequest, authorization: str | None = Header(default=None),
+def register_document(body: RegisterRequest, authorization: str | None = Header(default=None),
                       db: Session = Depends(get_db)):
     issuer = authenticate_issuer(authorization, db)
     if issuer.issuer_id != body.issuerId:
         raise HTTPException(status_code=403, detail="Token is not authorized for this issuer")
+
+    fields = body.signedEnvelope.split("|")
+    if len(fields) != 7 or fields[0] != "AG1":
+        raise HTTPException(status_code=422, detail="Malformed signed envelope")
+    _, document_id, issued_text, amount_text, currency, key_id, signature_text = fields
+    if (not re.fullmatch(r"[A-Z0-9][A-Z0-9_-]{0,39}", document_id)
+            or not re.fullmatch(r"[A-Z0-9][A-Z0-9._-]{0,63}", key_id)
+            or not re.fullmatch(r"[A-Z]{3}", currency)):
+        raise HTTPException(status_code=422, detail="Invalid canonical document fields")
+    try:
+        issued_at = int(issued_text)
+        amount = int(amount_text)
+        if issued_at <= 0 or amount < 0 or str(issued_at) != issued_text or str(amount) != amount_text:
+            raise ValueError("Non-canonical numbers")
+        canonical = f"AG1|{document_id}|{issued_at}|{amount}|{currency}".encode("ascii")
+        signature = base64.b64decode(signature_text, validate=True)
+    except (ValueError, UnicodeEncodeError):
+        raise HTTPException(status_code=422, detail="Invalid signed document encoding")
+
+    issuer_key = db.scalar(select(IssuerKey).where(
+        IssuerKey.issuer_id == issuer.issuer_id,
+        IssuerKey.key_id == key_id,
+        IssuerKey.active == 1,
+    ))
+    if issuer_key is None:
+        raise HTTPException(status_code=403, detail="Issuer signing key is not trusted or is inactive")
+    try:
+        public_key = serialization.load_pem_public_key(issuer_key.public_key_pem.encode("ascii"))
+        if not isinstance(public_key, ec.EllipticCurvePublicKey):
+            raise ValueError("Not an EC public key")
+        public_key.verify(signature, canonical, ec.ECDSA(hashes.SHA256()))
+    except Exception:
+        raise HTTPException(status_code=422, detail="Issuer signature is invalid")
+
+    envelope_hash = base64.urlsafe_b64encode(
+        hashlib.sha256(body.signedEnvelope.encode("ascii")).digest()
+    ).rstrip(b"=").decode("ascii")
     current = now()
     doc = db.scalar(select(Document).where(
-        Document.issuer_id == body.issuerId, Document.document_id == body.documentId
+        Document.issuer_id == issuer.issuer_id, Document.document_id == document_id
     ))
     if doc is not None:
-        if doc.envelope_hash != body.envelopeHash:
-            raise HTTPException(status_code=409, detail="Document identifier already registered with a different hash")
-        return {"status": doc.state, "created": False}
-    db.add(Document(issuer_id=body.issuerId, document_id=body.documentId,
-                    envelope_hash=body.envelopeHash, state="ISSUED",
+        if not secrets.compare_digest(doc.envelope_hash, envelope_hash):
+            raise HTTPException(status_code=409, detail="Document identifier already registered with a different signed envelope")
+        return {"status": doc.state, "created": False, "envelopeHash": envelope_hash}
+
+    db.add(Document(issuer_id=issuer.issuer_id, document_id=document_id,
+                    envelope_hash=envelope_hash, state="ISSUED",
                     created_at=current, changed_at=current))
-    db.add(AuditEvent(issuer_id=body.issuerId, document_id=body.documentId,
-                      event_type="REGISTERED", actor_id=body.issuerId,
-                      event_time=current, details=""))
+    db.add(AuditEvent(issuer_id=issuer.issuer_id, document_id=document_id,
+                      event_type="REGISTERED", actor_id=issuer.issuer_id,
+                      event_time=current, details=f"keyId={key_id}"))
     try:
         db.commit()
     except IntegrityError:
         db.rollback()
         raise HTTPException(status_code=409, detail="Concurrent registration conflict")
-    return {"status": "ISSUED", "created": True}
+    return {"status": "ISSUED", "created": True, "envelopeHash": envelope_hash}
 
 @app.post("/v1/documents/redeem")
 def redeem_document(body: RedeemRequest, authorization: str | None = Header(default=None),
