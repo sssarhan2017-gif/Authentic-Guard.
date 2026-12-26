@@ -113,6 +113,38 @@ def test_wrong_issuer_or_terminal_credentials_are_rejected(client):
     )
     assert response.status_code == 403
 
+def test_revocation_is_idempotent_and_status_changes(client):
+    body = {
+        "issuerId": "ORG_01",
+        "documentId": "INV-300",
+        "envelopeHash": "d" * 43,
+        "nonce": "nonce-value-123456",
+    }
+    registered = client.post(
+        "/v1/documents/register",
+        json=body,
+        headers={"Authorization": f"Bearer {client.issuer_token}"},
+    )
+    assert registered.status_code == 200
+
+    revoke = {
+        "documentId": "INV-300",
+        "envelopeHash": "d" * 43,
+        "reasonCode": "ISSUER_REQUEST",
+        "idempotencyKey": "revoke-idempotency-0001",
+    }
+    headers = {"Authorization": f"Bearer {client.issuer_token}"}
+    first = client.post("/v1/documents/revoke", json=revoke, headers=headers)
+    assert first.status_code == 200
+    assert first.json()["replayed"] is False
+
+    retry = client.post("/v1/documents/revoke", json=revoke, headers=headers)
+    assert retry.status_code == 200
+    assert retry.json()["replayed"] is True
+
+    status = client.post("/v1/documents/status", json=body)
+    assert status.json()["payload"]["status"] == "REVOKED"
+
 def test_unknown_document_is_not_reported_as_issued(client):
     response = client.post("/v1/documents/status", json={
         "issuerId": "ORG_01",
