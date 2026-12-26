@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from sqlalchemy import String, Integer, DateTime, Text, UniqueConstraint, Index
 from sqlalchemy.orm import Mapped, mapped_column
 from .db import Base
@@ -22,8 +24,8 @@ class Document(Base):
     document_id: Mapped[str] = mapped_column(String(128), nullable=False)
     envelope_hash: Mapped[str] = mapped_column(String(128), nullable=False)
     state: Mapped[str] = mapped_column(String(16), nullable=False, default="ISSUED")
-    created_at: Mapped[str] = mapped_column(DateTime(timezone=True), nullable=False)
-    changed_at: Mapped[str] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    changed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 class Redemption(Base):
     __tablename__ = "redemptions"
@@ -38,7 +40,7 @@ class Redemption(Base):
     envelope_hash: Mapped[str] = mapped_column(String(128), nullable=False)
     terminal_id: Mapped[str] = mapped_column(String(64), nullable=False)
     idempotency_key: Mapped[str] = mapped_column(String(128), nullable=False)
-    redeemed_at: Mapped[str] = mapped_column(DateTime(timezone=True), nullable=False)
+    redeemed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 class AuditEvent(Base):
     __tablename__ = "audit_events"
@@ -47,6 +49,6 @@ class AuditEvent(Base):
     document_id: Mapped[str] = mapped_column(String(128), nullable=False)
     event_type: Mapped[str] = mapped_column(String(24), nullable=False)
     actor_id: Mapped[str] = mapped_column(String(64), nullable=False)
-    event_time: Mapped[str] = mapped_column(DateTime(timezone=True), nullable=False)
+    event_time: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
     details: Mapped[str] = mapped_column(Text, nullable=False, default="")
     idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True, unique=True)
