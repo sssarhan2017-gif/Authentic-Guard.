@@ -8,9 +8,8 @@ from datetime import datetime, timezone
 from typing import Literal
 
 from cryptography.hazmat.primitives import serialization
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives.asymmetric import ec
-from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric.utils import Prehashed
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
@@ -56,24 +55,27 @@ def authenticate_terminal(authorization: str | None, db: Session) -> Terminal:
         raise HTTPException(status_code=403, detail="Terminal token invalid or inactive")
     return terminal
 
-def service_signing_key() -> Ed25519PrivateKey:
+def service_signing_key() -> ec.EllipticCurvePrivateKey:
     encoded = os.getenv("STATUS_SIGNING_PRIVATE_KEY_B64")
     if not encoded:
         raise RuntimeError("STATUS_SIGNING_PRIVATE_KEY_B64 is not configured")
     raw = base64.b64decode(encoded, validate=True)
-    return Ed25519PrivateKey.from_private_bytes(raw)
+    key = serialization.load_der_private_key(raw, password=None)
+    if not isinstance(key, ec.EllipticCurvePrivateKey) or not isinstance(key.curve, ec.SECP256R1):
+        raise RuntimeError("Status signing key must be an ECDSA P-256 private key")
+    return key
 
 def signed_response(payload: dict) -> dict:
     key = service_signing_key()
     signed_fields = {
         "payload": payload,
         "serviceKeyId": os.getenv("STATUS_SIGNING_KEY_ID", "STATUS_KEY_1"),
-        "signatureAlgorithm": "Ed25519",
+        "signatureAlgorithm": "SHA256withECDSA",
     }
     canonical = json.dumps(
         signed_fields, sort_keys=True, separators=(",", ":"), ensure_ascii=False
     ).encode("utf-8")
-    signature = key.sign(canonical)
+    signature = key.sign(canonical, ec.ECDSA(hashes.SHA256()))
     return {
         **signed_fields,
         "signature": base64.urlsafe_b64encode(signature).rstrip(b"=").decode(),
