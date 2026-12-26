@@ -5,6 +5,9 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Base64;
 import android.view.Gravity;
 import android.view.ViewGroup;
 import android.widget.Button;
@@ -20,11 +23,16 @@ import com.authenticguard.app.security.SignedDocumentEnvelope;
 import com.google.zxing.integration.android.IntentIntegrator;
 import com.google.zxing.integration.android.IntentResult;
 
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
 public class MainActivity extends Activity {
     private TextView status;
     private EditText scannedPayload;
     private LocalScanHistory scanHistory;
     private TrustedIssuerKeyRegistry trustedIssuerRegistry;
+    private final ExecutorService centralExecutor = Executors.newSingleThreadExecutor();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private int dp(float value) {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
@@ -187,6 +195,8 @@ public class MainActivity extends Activity {
                     message.append("\nتم حفظ أول تحقق صحيح لهذا المستند على هذا الجهاز.");
                     resultColor = Color.rgb(35, 120, 70);
                 }
+                checkCentralStatus(issuerId, envelope, message.toString(), resultColor);
+                return;
             }
         } else if (result == DocumentVerificationService.Result.INVALID_SIGNATURE) {
             message.append("النتيجة: التوقيع غير صحيح؛ قد تكون البيانات عُدّلت.");
@@ -201,9 +211,86 @@ public class MainActivity extends Activity {
         showStatus(message.toString(), resultColor);
     }
 
+    private void checkCentralStatus(String issuerId, SignedDocumentEnvelope envelope,
+            String localMessage, int localColor) {
+        String endpoint = BuildConfig.STATUS_SERVICE_URL;
+        String serviceKeyId = BuildConfig.STATUS_SERVICE_KEY_ID;
+        String encodedPublicKey = BuildConfig.STATUS_SERVICE_PUBLIC_KEY_B64;
+        if (endpoint.isEmpty() || serviceKeyId.isEmpty() || encodedPublicKey.isEmpty()) {
+            showStatus(localMessage
+                    + "\nحالة الاستخدام المركزية: غير مهيأة. لا يمكن الجزم بأن المستند لم يُصرف على جهاز آخر.",
+                    Color.rgb(166, 105, 25));
+            return;
+        }
+
+        final CentralStatusClient client;
+        try {
+            byte[] publicKey = Base64.decode(encodedPublicKey, Base64.DEFAULT);
+            client = new CentralStatusClient(endpoint, serviceKeyId, publicKey);
+        } catch (RuntimeException exception) {
+            showStatus(localMessage
+                    + "\nحالة الاستخدام المركزية: إعدادات التحقق غير صالحة؛ لم يتم اعتماد الحالة.",
+                    Color.rgb(166, 75, 45));
+            return;
+        }
+
+        showStatus(localMessage + "\nجارٍ التحقق من حالة المستند لدى الخدمة المركزية...",
+                Color.rgb(31, 91, 150));
+        centralExecutor.execute(() -> {
+            try {
+                CentralStatusClient.Result central = client.check(issuerId, envelope);
+                String centralMessage;
+                int color;
+                switch (central.getStatus()) {
+                    case "ISSUED":
+                        centralMessage = "الحالة المركزية: المستند مسجل ولم يظهر أنه صُرف حتى وقت الفحص "
+                                + central.getCheckedAt() + ".";
+                        color = Color.rgb(35, 120, 70);
+                        break;
+                    case "REDEEMED":
+                        centralMessage = "الحالة المركزية: هذا المستند سبق صرفه؛ لا تعتمد عملية صرف جديدة.";
+                        color = Color.rgb(166, 75, 45);
+                        break;
+                    case "REVOKED":
+                        centralMessage = "الحالة المركزية: هذا المستند ملغى؛ ارفضه.";
+                        color = Color.rgb(166, 75, 45);
+                        break;
+                    case "CONFLICT":
+                        centralMessage = "الحالة المركزية: تعارض في بصمة المستند؛ قد تكون بياناته مختلفة عن المسجل.";
+                        color = Color.rgb(166, 75, 45);
+                        break;
+                    case "UNKNOWN":
+                    default:
+                        centralMessage = "الحالة المركزية: المستند غير مسجل لدى الخدمة؛ لا يمكن اعتماد حالة الصرف.";
+                        color = Color.rgb(166, 105, 25);
+                        break;
+                }
+                final String resultMessage = localMessage + "\n" + centralMessage;
+                final int resultColor = color;
+                mainHandler.post(() -> {
+                    if (!isFinishing() && !isDestroyed()) showStatus(resultMessage, resultColor);
+                });
+            } catch (Exception exception) {
+                mainHandler.post(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        showStatus(localMessage
+                                + "\nتعذر الحصول على حالة مركزية موثوقة. التوقيع المحلي وحده لا يثبت عدم الصرف أو الإلغاء.",
+                                Color.rgb(166, 105, 25));
+                    }
+                });
+            }
+        });
+    }
+
     private void showStatus(String message, int color) {
         status.setText(message);
         status.setTextColor(color);
+    }
+
+    @Override
+    protected void onDestroy() {
+        centralExecutor.shutdownNow();
+        super.onDestroy();
     }
 
     @Override
