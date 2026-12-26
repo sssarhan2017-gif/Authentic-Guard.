@@ -16,6 +16,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import com.authenticguard.app.security.CentralStatusClient;
 import com.authenticguard.app.security.DocumentVerificationService;
 import com.authenticguard.app.security.LocalScanHistory;
 import com.authenticguard.app.security.TrustedIssuerKeyRegistry;
