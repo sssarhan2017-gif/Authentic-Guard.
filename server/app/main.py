@@ -198,11 +198,26 @@ def revoke_document(body: RevokeRequest, authorization: str | None = Header(defa
         raise HTTPException(status_code=409, detail="Envelope hash conflict")
     if doc.state == "REDEEMED":
         raise HTTPException(status_code=409, detail="Redeemed documents cannot be silently revoked")
+    previous_event = db.scalar(select(AuditEvent).where(
+        AuditEvent.idempotency_key == body.idempotencyKey
+    ))
+    if previous_event is not None:
+        if (previous_event.issuer_id, previous_event.document_id, previous_event.event_type) != (
+            issuer.issuer_id, body.documentId, "REVOKED"
+        ):
+            raise HTTPException(status_code=409, detail="Idempotency key reused for a different operation")
+        return {"status": "REVOKED", "replayed": True, "changedAt": previous_event.event_time.isoformat()}
+
     current = now()
     doc.state = "REVOKED"
     doc.changed_at = current
     db.add(AuditEvent(issuer_id=issuer.issuer_id, document_id=body.documentId,
                       event_type="REVOKED", actor_id=issuer.issuer_id,
-                      event_time=current, details=body.reasonCode))
-    db.commit()
-    return {"status": "REVOKED", "changedAt": current.isoformat()}
+                      event_time=current, details=body.reasonCode,
+                      idempotency_key=body.idempotencyKey))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        raise HTTPException(status_code=409, detail="Duplicate or conflicting revocation request")
+    return {"status": "REVOKED", "replayed": False, "changedAt": current.isoformat()}
