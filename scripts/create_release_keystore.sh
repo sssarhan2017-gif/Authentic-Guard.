@@ -32,6 +32,8 @@ if [[ "$STORE_PASS" != "$STORE_PASS_CONFIRM" ]]; then
   exit 1
 fi
 
+export STORE_PASS
+
 keytool -genkeypair -v \
   -keystore "$KEYSTORE" \
   -storetype JKS \
