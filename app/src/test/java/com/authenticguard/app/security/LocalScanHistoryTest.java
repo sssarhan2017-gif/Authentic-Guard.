@@ -26,7 +26,7 @@ public class LocalScanHistoryTest {
     }
 
     @Test
-    public void sameDocumentUnderDifferentIssuerKeysHasSeparateHistory() {
+    public void sameDocumentUnderDifferentIssuersHasSeparateHistory() {
         LocalScanHistory history = new LocalScanHistory(new MemoryPreferences());
 
         history.record("ORG_A", "KEY_1", "DOC_100");
@@ -34,6 +34,17 @@ public class LocalScanHistoryTest {
 
         assertTrue(otherIssuer.isSaved());
         assertEquals(0, otherIssuer.getPreviousCount());
+    }
+
+    @Test
+    public void rotatedKeyForSameIssuerIsDetectedAsRepeat() {
+        LocalScanHistory history = new LocalScanHistory(new MemoryPreferences());
+
+        LocalScanHistory.ScanRecord first = history.record("ORG_A", "KEY_OLD", "DOC_100");
+        LocalScanHistory.ScanRecord afterRotation = history.record("ORG_A", "KEY_NEW", "DOC_100");
+
+        assertEquals(0, first.getPreviousCount());
+        assertEquals(1, afterRotation.getPreviousCount());
     }
 
     @Test
