@@ -6,10 +6,7 @@ import java.security.KeyFactory;
 import java.security.Signature;
 import java.security.spec.X509EncodedKeySpec;
 
-/**
- * Verifies the exact canonical response format emitted by the status service.
- * The service public key and key ID must be pinned from an authenticated release.
- */
+/** Verifies the exact canonical response format emitted by the status service. */
 public final class StatusResponseVerifier {
     public static final String ALGORITHM = "SHA256withECDSA";
 
@@ -73,15 +70,15 @@ public final class StatusResponseVerifier {
             char c = value.charAt(i);
             switch (c) {
                 case '"': out.append("\\\""); break;
-                case '\\\\': out.append("\\\\\\\\"); break;
-                case '\\b': out.append("\\\\b"); break;
-                case '\\f': out.append("\\\\f"); break;
-                case '\\n': out.append("\\\\n"); break;
-                case '\\r': out.append("\\\\r"); break;
-                case '\\t': out.append("\\\\t"); break;
+                case '\\': out.append("\\\\"); break;
+                case '\b': out.append("\\b"); break;
+                case '\f': out.append("\\f"); break;
+                case '\n': out.append("\\n"); break;
+                case '\r': out.append("\\r"); break;
+                case '\t': out.append("\\t"); break;
                 default:
                     if (c < 0x20) {
-                        out.append(String.format(java.util.Locale.ROOT, "\\\\u%04x", (int) c));
+                        out.append(String.format(java.util.Locale.ROOT, "\\u%04x", (int) c));
                     } else {
                         out.append(c);
                     }
