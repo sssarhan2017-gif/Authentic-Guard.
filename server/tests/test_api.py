@@ -50,10 +50,10 @@ def client(monkeypatch):
             db.close()
 
     app.dependency_overrides[get_db] = override_get_db
-    service_private_key = ed25519.Ed25519PrivateKey.generate()
+    service_private_key = ec.generate_private_key(ec.SECP256R1())
     service_raw = service_private_key.private_bytes(
-        serialization.Encoding.Raw,
-        serialization.PrivateFormat.Raw,
+        serialization.Encoding.DER,
+        serialization.PrivateFormat.PKCS8,
         serialization.NoEncryption(),
     )
     monkeypatch.setenv("STATUS_SIGNING_PRIVATE_KEY_B64", base64.b64encode(service_raw).decode())
@@ -149,12 +149,12 @@ def test_signed_status_response_verifies_and_detects_key_id_tampering(client):
     }
     canonical = json.dumps(signed_fields, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
     signature = base64.urlsafe_b64decode(data["signature"] + "==")
-    client.service_public_key.verify(signature, canonical)
+    client.service_public_key.verify(signature, canonical, ec.ECDSA(hashes.SHA256()))
 
     signed_fields["serviceKeyId"] = "ATTACKER_KEY"
     tampered = json.dumps(signed_fields, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
     with pytest.raises(InvalidSignature):
-        client.service_public_key.verify(signature, tampered)
+        client.service_public_key.verify(signature, tampered, ec.ECDSA(hashes.SHA256()))
 
 
 def test_redemption_is_once_only_and_idempotent(client):
