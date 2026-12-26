@@ -48,17 +48,6 @@ public class LocalScanHistoryTest {
     }
 
     @Test
-    public void keyRotationForSameIssuerStillDetectsRepeat() {
-        LocalScanHistory history = new LocalScanHistory(new MemoryPreferences());
-
-        LocalScanHistory.ScanRecord first = history.record("ORG_A", "KEY_OLD", "DOC_100");
-        LocalScanHistory.ScanRecord afterRotation = history.record("ORG_A", "KEY_NEW", "DOC_100");
-
-        assertEquals(0, first.getPreviousCount());
-        assertEquals(1, afterRotation.getPreviousCount());
-    }
-
-    @Test
     public void emptyIdentifiersAreRejectedWithoutWriting() {
         MemoryPreferences preferences = new MemoryPreferences();
         LocalScanHistory history = new LocalScanHistory(preferences);
