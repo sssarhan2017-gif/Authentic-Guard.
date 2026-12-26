@@ -172,6 +172,80 @@ def test_revocation_is_idempotent_and_status_changes(client):
     status = client.post("/v1/documents/status", json=body)
     assert status.json()["payload"]["status"] == "REVOKED"
 
+def test_registered_document_rejects_different_envelope_hash(client):
+    original = {
+        "issuerId": "ORG_01",
+        "documentId": "INV-HASH",
+        "envelopeHash": "e" * 43,
+        "nonce": "nonce-value-123456",
+    }
+    headers = {"Authorization": f"Bearer {client.issuer_token}"}
+    first = client.post("/v1/documents/register", json=original, headers=headers)
+    assert first.status_code == 200
+
+    tampered = dict(original, envelopeHash="f" * 43)
+    status = client.post("/v1/documents/status", json=tampered)
+    assert status.status_code == 200
+    assert status.json()["payload"]["status"] == "CONFLICT"
+
+    registration = client.post("/v1/documents/register", json=tampered, headers=headers)
+    assert registration.status_code == 409
+
+
+def test_redemption_idempotency_key_cannot_be_reused_for_another_document(client):
+    original = {
+        "issuerId": "ORG_01",
+        "documentId": "INV-IDEM-1",
+        "envelopeHash": "g" * 43,
+        "nonce": "nonce-value-123456",
+    }
+    headers = {"Authorization": f"Bearer {client.issuer_token}"}
+    assert client.post("/v1/documents/register", json=original, headers=headers).status_code == 200
+    redemption = {
+        "issuerId": "ORG_01",
+        "documentId": "INV-IDEM-1",
+        "envelopeHash": "g" * 43,
+        "terminalId": "TERM_01",
+        "idempotencyKey": "global-idempotency-0001",
+    }
+    terminal_headers = {"Authorization": f"Bearer {client.terminal_token}"}
+    assert client.post("/v1/documents/redeem", json=redemption, headers=terminal_headers).status_code == 200
+
+    different_operation = dict(redemption, documentId="INV-IDEM-2")
+    response = client.post("/v1/documents/redeem", json=different_operation, headers=terminal_headers)
+    assert response.status_code == 409
+
+
+def test_redeemed_document_cannot_be_revoked(client):
+    original = {
+        "issuerId": "ORG_01",
+        "documentId": "INV-REDEEMED",
+        "envelopeHash": "h" * 43,
+        "nonce": "nonce-value-123456",
+    }
+    issuer_headers = {"Authorization": f"Bearer {client.issuer_token}"}
+    assert client.post("/v1/documents/register", json=original, headers=issuer_headers).status_code == 200
+
+    redemption = {
+        "issuerId": "ORG_01",
+        "documentId": "INV-REDEEMED",
+        "envelopeHash": "h" * 43,
+        "terminalId": "TERM_01",
+        "idempotencyKey": "redeem-idempotency-0001",
+    }
+    terminal_headers = {"Authorization": f"Bearer {client.terminal_token}"}
+    assert client.post("/v1/documents/redeem", json=redemption, headers=terminal_headers).status_code == 200
+
+    revoke = {
+        "documentId": "INV-REDEEMED",
+        "envelopeHash": "h" * 43,
+        "reasonCode": "ISSUER_REQUEST",
+        "idempotencyKey": "revoke-after-redeem-001",
+    }
+    response = client.post("/v1/documents/revoke", json=revoke, headers=issuer_headers)
+    assert response.status_code == 409
+
+
 def test_unknown_document_is_not_reported_as_issued(client):
     response = client.post("/v1/documents/status", json={
         "issuerId": "ORG_01",
