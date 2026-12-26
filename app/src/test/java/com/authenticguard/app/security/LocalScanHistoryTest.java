@@ -15,8 +15,8 @@ public class LocalScanHistoryTest {
     public void firstRecordIsSavedAndSecondRecordIsReportedAsRepeat() {
         LocalScanHistory history = new LocalScanHistory(new MemoryPreferences());
 
-        LocalScanHistory.ScanRecord first = history.record("ISSUER_A", "DOC_100");
-        LocalScanHistory.ScanRecord second = history.record("ISSUER_A", "DOC_100");
+        LocalScanHistory.ScanRecord first = history.record("ORG_A", "KEY_1", "DOC_100");
+        LocalScanHistory.ScanRecord second = history.record("ORG_A", "KEY_1", "DOC_100");
 
         assertTrue(first.isSaved());
         assertEquals(0, first.getPreviousCount());
@@ -29,11 +29,22 @@ public class LocalScanHistoryTest {
     public void sameDocumentUnderDifferentIssuerKeysHasSeparateHistory() {
         LocalScanHistory history = new LocalScanHistory(new MemoryPreferences());
 
-        history.record("ISSUER_A", "DOC_100");
-        LocalScanHistory.ScanRecord otherIssuer = history.record("ISSUER_B", "DOC_100");
+        history.record("ORG_A", "KEY_1", "DOC_100");
+        LocalScanHistory.ScanRecord otherIssuer = history.record("ORG_B", "KEY_1", "DOC_100");
 
         assertTrue(otherIssuer.isSaved());
         assertEquals(0, otherIssuer.getPreviousCount());
+    }
+
+    @Test
+    public void keyRotationForSameIssuerStillDetectsRepeat() {
+        LocalScanHistory history = new LocalScanHistory(new MemoryPreferences());
+
+        LocalScanHistory.ScanRecord first = history.record("ORG_A", "KEY_OLD", "DOC_100");
+        LocalScanHistory.ScanRecord afterRotation = history.record("ORG_A", "KEY_NEW", "DOC_100");
+
+        assertEquals(0, first.getPreviousCount());
+        assertEquals(1, afterRotation.getPreviousCount());
     }
 
     @Test
@@ -41,8 +52,8 @@ public class LocalScanHistoryTest {
         MemoryPreferences preferences = new MemoryPreferences();
         LocalScanHistory history = new LocalScanHistory(preferences);
 
-        LocalScanHistory.ScanRecord emptyIssuer = history.record("", "DOC_100");
-        LocalScanHistory.ScanRecord emptyDocument = history.record("ISSUER_A", "");
+        LocalScanHistory.ScanRecord emptyIssuer = history.record("", "KEY_1", "DOC_100");
+        LocalScanHistory.ScanRecord emptyDocument = history.record("ORG_A", "KEY_1", "");
 
         assertFalse(emptyIssuer.isSaved());
         assertFalse(emptyDocument.isSaved());
