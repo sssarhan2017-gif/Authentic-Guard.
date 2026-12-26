@@ -25,6 +25,18 @@ uvicorn app.main:app --host 127.0.0.1 --port 8000
 
 Generate the service public key for client pinning using the same private key bytes and Ed25519 tooling; keep the private key only in server secret storage. Never put it in the Android APK or Git repository.
 
+## Container deployment (private host)
+
+1. Install Docker Engine and the Compose plugin on a maintained Linux host.
+2. Copy `.env.example` to `.env` on that host only. Do not commit the real file.
+3. Generate a strong URL-safe database password and a random 32-byte Ed25519 private key encoded as Base64. Store both in a protected secret manager where possible. Set a stable `STATUS_SIGNING_KEY_ID`.
+4. Start the service with `docker compose up -d --build`.
+5. Confirm `curl http://127.0.0.1:8000/health` works from the host.
+6. Put a maintained TLS reverse proxy in front of the loopback-only API port before allowing remote access. Restrict status endpoint abuse with rate limits and request-size limits.
+7. Back up PostgreSQL and test restoration before registering real documents.
+
+The Compose file binds the API only to `127.0.0.1`; it is intentionally not exposed directly to the public internet. Use a URL-safe password (letters, numbers, hyphen, underscore) to avoid URL-encoding errors in the PostgreSQL connection string.
+
 ## Bootstrap credentials
 
 Create a one-off admin provisioning script or insert issuer and terminal token hashes through a controlled operator process before use. Store only SHA-256 hashes of high-entropy random bearer tokens in the database. Give each issuer and terminal a different token. Do not expose registration or provisioning endpoints publicly.
