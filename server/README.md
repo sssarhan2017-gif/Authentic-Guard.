@@ -5,7 +5,7 @@ This is a runnable backend implementation for a **single authoritative service d
 ## Capabilities
 
 - Register a document only after verifying its ECDSA/SHA-256 signature against an active issuer public key trusted by the server.
-- Check current status with a nonce-bound Ed25519-signed response.
+- Check current status with a nonce-bound ECDSA P-256 / SHA-256-signed response.
 - Atomically redeem a document once, with idempotent retries.
 - Revoke an issued document with an auditable event.
 - Enforce stable issuer identity and terminal-specific credentials.
@@ -23,13 +23,13 @@ export STATUS_SIGNING_PRIVATE_KEY_B64="$(python -c 'import base64,secrets; print
 uvicorn app.main:app --host 127.0.0.1 --port 8000
 ```
 
-Generate the service public key for client pinning using the same private key bytes and Ed25519 tooling; keep the private key only in server secret storage. Never put it in the Android APK or Git repository.
+Export the matching ECDSA P-256 public key in X.509 SubjectPublicKeyInfo DER format for client pinning. The Android verifier expects this public-key encoding and SHA256withECDSA signatures. Keep the private key only in server secret storage; never put it in the Android APK or Git repository.
 
 ## Container deployment (private host)
 
 1. Install Docker Engine and the Compose plugin on a maintained Linux host.
 2. Copy `.env.example` to `.env` on that host only. Do not commit the real file.
-3. Generate a strong URL-safe database password and a random 32-byte Ed25519 private key encoded as Base64. Store both in a protected secret manager where possible. Set a stable `STATUS_SIGNING_KEY_ID`.
+3. Generate a strong URL-safe database password and an ECDSA P-256 private key encoded as DER then Base64. Store both in a protected secret manager where possible. Set a stable `STATUS_SIGNING_KEY_ID`.
 4. Start the service with `docker compose up -d --build`.
 5. Confirm `curl http://127.0.0.1:8000/health` works from the host.
 6. Put a maintained TLS reverse proxy in front of the loopback-only API port before allowing remote access. Restrict status endpoint abuse with rate limits and request-size limits.
@@ -57,9 +57,9 @@ Create a one-off admin provisioning script or insert issuer and terminal token h
 
 ## Important limitations before production
 
-- Android does not yet call this service or verify its Ed25519 response.
+- Android has a bounded HTTPS client and ECDSA response-verification code, but the current MainActivity does not yet call the service. A real endpoint and pinned service public key are not configured.
 - This alpha requires TLS termination at a trusted reverse proxy.
 - Production must use PostgreSQL, managed secret storage, backups, monitoring, rate limiting, and audit-log retention controls.
-- Configure a stable Ed25519 signing key and publish its public key through a trusted app release.
+- Configure a stable ECDSA P-256 signing key and publish its X.509 SubjectPublicKeyInfo public key through a trusted app release.
 - Add integration tests against PostgreSQL and a two-terminal concurrency test before production use.
 - SQLite local mode is not suitable for multiple service instances.
