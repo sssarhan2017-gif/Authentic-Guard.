@@ -49,3 +49,4 @@ class AuditEvent(Base):
     actor_id: Mapped[str] = mapped_column(String(64), nullable=False)
     event_time: Mapped[str] = mapped_column(DateTime(timezone=True), nullable=False)
     details: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True, unique=True)
