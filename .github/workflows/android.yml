@@ -152,9 +152,9 @@ jobs:
 
           APK="app/build/outputs/apk/debug/app-debug.apk"
           adb install -r "$APK"
-          adb shell monkey -p com.authenticguard.guard 1
+          adb shell monkey -p com.authenticguard.guard.test 1
           sleep 5
-          PID="$(adb shell pidof com.authenticguard.guard)"
+          PID="$(adb shell pidof com.authenticguard.guard.test)"
           test -n "$PID"
           echo "Debug app launched successfully: PID $PID"
 
@@ -177,7 +177,7 @@ jobs:
 
           BADGING="$("$AAPT" dump badging "$APK")"
           printf '%s\n' "$BADGING"
-          grep -F "package: name='com.authenticguard.guard'" <<< "$BADGING"
+          grep -F "package: name='com.authenticguard.guard.test'" <<< "$BADGING"
           grep -F "versionCode='7'" <<< "$BADGING"
           grep -F "versionName='0.3.0'" <<< "$BADGING"
           grep -F "sdkVersion:'23'" <<< "$BADGING"
