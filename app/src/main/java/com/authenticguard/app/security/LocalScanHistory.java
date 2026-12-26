@@ -23,9 +23,20 @@ public final class LocalScanHistory {
     private final SharedPreferences preferences;
 
     public LocalScanHistory(Context context) {
+        this(requirePreferences(context));
+    }
+
+    /** Package-private injection point for deterministic storage tests. */
+    LocalScanHistory(SharedPreferences preferences) {
+        if (preferences == null) throw new IllegalArgumentException("Preferences are required");
+        this.preferences = preferences;
+    }
+
+    private static SharedPreferences requirePreferences(Context context) {
         if (context == null) throw new IllegalArgumentException("Context is required");
-        preferences = context.getApplicationContext()
-                .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        Context applicationContext = context.getApplicationContext();
+        if (applicationContext == null) applicationContext = context;
+        return applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
     /** Records a verified envelope, scoped to its issuer, on this device. */
