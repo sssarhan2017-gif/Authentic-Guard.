@@ -28,14 +28,15 @@ public final class LocalScanHistory {
                 .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    /** Records a parsed envelope and reports how many earlier scans exist on this device. */
-    public synchronized ScanRecord record(String documentId) {
-        if (documentId == null || documentId.isEmpty()) {
+    /** Records a verified envelope, scoped to its issuer, on this device. */
+    public synchronized ScanRecord record(String issuerKeyId, String documentId) {
+        if (issuerKeyId == null || issuerKeyId.isEmpty()
+                || documentId == null || documentId.isEmpty()) {
             return new ScanRecord(false, 0L, 0L, 0);
         }
         final String key;
         try {
-            key = PREFIX + sha256(documentId);
+            key = PREFIX + sha256(issuerKeyId + "|" + documentId);
         } catch (NoSuchAlgorithmException exception) {
             return new ScanRecord(false, 0L, 0L, 0);
         }
