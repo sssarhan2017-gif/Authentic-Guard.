@@ -170,16 +170,20 @@ public class MainActivity extends Activity {
         } else if (result == DocumentVerificationService.Result.VALID_SIGNATURE) {
             message.append("النتيجة: التوقيع صحيح.");
             String issuerId = trustedIssuerRegistry.findTrustedIssuerId(envelope.getKeyId());
-            LocalScanHistory.ScanRecord record = issuerId == null
-                    ? new LocalScanHistory.ScanRecord(false, 0L, 0L, 0)
-                    : scanHistory.record(issuerId, envelope.getKeyId(), envelope.getDocumentId());
-            if (!record.isSaved()) {
-                message.append("\nتعذر حفظ سجل المستند الموثق محليًا؛ تحقق من مساحة الجهاز.");
-            } else if (record.getPreviousCount() > 0) {
-                message.append("\nتنبيه: سبق التحقق من هذا المستند على هذا الجهاز ")
-                        .append(record.getPreviousCount()).append(" مرة. هذا لا يكشف استخدامه على أجهزة أخرى.");
+            if (issuerId == null) {
+                message.append("\nتعذر ربط مفتاح التوقيع بهوية جهة موثوقة؛ لم يُسجل المستند.");
+                resultColor = Color.rgb(166, 105, 25);
             } else {
-                message.append("\nتم حفظ أول تحقق صحيح لهذا المستند على هذا الجهاز.");
+                LocalScanHistory.ScanRecord record = scanHistory.record(
+                        issuerId, envelope.getKeyId(), envelope.getDocumentId());
+                if (!record.isSaved()) {
+                    message.append("\nتعذر حفظ سجل المستند الموثق محليًا؛ تحقق من مساحة الجهاز.");
+                } else if (record.getPreviousCount() > 0) {
+                    message.append("\nتنبيه: سبق التحقق من هذا المستند على هذا الجهاز ")
+                            .append(record.getPreviousCount()).append(" مرة. هذا لا يكشف استخدامه على أجهزة أخرى.");
+                } else {
+                    message.append("\nتم حفظ أول تحقق صحيح لهذا المستند على هذا الجهاز.");
+                }
             }
             resultColor = Color.rgb(35, 120, 70);
         } else if (result == DocumentVerificationService.Result.INVALID_SIGNATURE) {
