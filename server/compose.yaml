@@ -1,0 +1,38 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: authentic_guard
+      POSTGRES_USER: authentic_guard
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in the deployment environment}
+    volumes:
+      - authentic_guard_db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U authentic_guard -d authentic_guard"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [internal]
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql+psycopg://authentic_guard:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@db:5432/authentic_guard
+      STATUS_SIGNING_PRIVATE_KEY_B64: ${STATUS_SIGNING_PRIVATE_KEY_B64:?Set STATUS_SIGNING_PRIVATE_KEY_B64}
+      STATUS_SIGNING_KEY_ID: ${STATUS_SIGNING_KEY_ID:?Set STATUS_SIGNING_KEY_ID}
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    networks: [internal]
+
+networks:
+  internal:
+
+volumes:
+  authentic_guard_db:
