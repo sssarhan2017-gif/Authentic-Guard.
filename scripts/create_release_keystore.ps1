@@ -3,8 +3,8 @@ Set-StrictMode -Version Latest
 
 # Creates the permanent Android release key locally. Never commit these files.
 $alias = "authentic-guard-release"
-$keystore = "authentic-guard-release.jks"
-$base64File = "authentic-guard-release.jks.base64"
+$keystore = Join-Path (Get-Location) "authentic-guard-release.jks"
+$base64File = Join-Path (Get-Location) "authentic-guard-release.jks.base64"
 
 if (-not (Get-Command keytool -ErrorAction SilentlyContinue)) {
     throw "Java keytool was not found. Install JDK 17 or newer and reopen PowerShell."
@@ -28,13 +28,32 @@ try {
         -keyalg RSA -keysize 3072 -sigalg SHA256withRSA -validity 10000 `
         -dname "CN=Authentic Guard Release, OU=Application Signing, O=Authentic Guard, C=YE" `
         -storepass:env STORE_PASS -keypass:env STORE_PASS
-    if ($LASTEXITCODE -ne 0) { throw "keytool failed with exit code $LASTEXITCODE." }
+    if ($LASTEXITCODE -ne 0 -or -not (Test-Path $keystore)) {
+        throw "keytool failed with exit code $LASTEXITCODE."
+    }
 
-    $bytes = [IO.File]::ReadAllBytes((Join-Path (Get-Location) $keystore))
-    [IO.File]::WriteAllText((Join-Path (Get-Location) $base64File), [Convert]::ToBase64String($bytes))
+    & keytool -list -keystore $keystore -alias $alias -storepass:env STORE_PASS
+    if ($LASTEXITCODE -ne 0) {
+        throw "The created keystore could not be verified."
+    }
+
+    $bytes = [IO.File]::ReadAllBytes($keystore)
+    $b64 = [Convert]::ToBase64String($bytes)
+    [IO.File]::WriteAllText($base64File, $b64, [Text.Encoding]::ASCII)
+    $decoded = [Convert]::FromBase64String([IO.File]::ReadAllText($base64File))
+    $hashOriginal = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
+    $hashDecoded = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($decoded))
+    if ($hashOriginal -ne $hashDecoded) {
+        Remove-Item $base64File -Force -ErrorAction SilentlyContinue
+        throw "Base64 round-trip verification failed."
+    }
+
     Write-Host ""
-    Write-Host "Created $keystore and $base64File"
-    Write-Host "Alias: $alias"
+    Write-Host "SUCCESS: keystore created, alias verified, and Base64 round-trip passed."
+    Write-Host "Keystore: $keystore"
+    Write-Host "Base64:   $base64File"
+    Write-Host "Alias:    $alias"
+    Write-Host "SHA-256:  $hashOriginal"
     Write-Warning "Back up the JKS securely. Never upload either file to Git or send them in chat."
 }
 finally {
