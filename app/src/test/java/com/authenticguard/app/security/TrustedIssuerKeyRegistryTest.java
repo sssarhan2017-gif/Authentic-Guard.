@@ -7,6 +7,7 @@ import static org.junit.Assert.assertNull;
 import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.spec.ECGenParameterSpec;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -21,26 +22,20 @@ public class TrustedIssuerKeyRegistryTest {
 
     @Test
     public void returnsOnlyProvisionedKeysAndDefensiveCopies() throws Exception {
-        byte[] encoded = issuerKey().getPublic().getEncoded();
+        byte[] original = issuerKey().getPublic().getEncoded();
+        byte[] expected = Arrays.copyOf(original, original.length);
         Map<String, byte[]> supplied = new HashMap<>();
-        supplied.put("ISSUER-01", encoded);
+        supplied.put("ISSUER-01", original);
         TrustedIssuerKeyRegistry registry = TrustedIssuerKeyRegistry.fromTrustedKeys(supplied);
 
-        byte[] first = registry.findTrustedPublicKey("ISSUER-01");
-        assertArrayEquals(encoded, first);
-        first[0] ^= 0x01;
-        assertArrayEquals(encoded, registry.findTrustedPublicKey("ISSUER-01"));
+        byte[] returned = registry.findTrustedPublicKey("ISSUER-01");
+        assertArrayEquals(expected, returned);
+        returned[0] ^= 0x01;
+        original[0] ^= 0x01;
+
+        assertArrayEquals(expected, registry.findTrustedPublicKey("ISSUER-01"));
         assertNull(registry.findTrustedPublicKey("UNKNOWN"));
         assertEquals(1, registry.size());
-
-        encoded[0] ^= 0x01;
-        assertArrayEquals(first[0] == encoded[0] ? encoded : issuerEncoded(supplied),
-                registry.findTrustedPublicKey("ISSUER-01"));
-    }
-
-    private byte[] issuerEncoded(Map<String, byte[]> supplied) {
-        // The registry must not expose the caller's mutable input array.
-        return supplied.get("ISSUER-01");
     }
 
     @Test
