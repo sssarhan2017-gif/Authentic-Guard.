@@ -61,12 +61,17 @@ def service_signing_key() -> Ed25519PrivateKey:
 
 def signed_response(payload: dict) -> dict:
     key = service_signing_key()
-    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
-    signature = key.sign(canonical)
-    return {
+    signed_fields = {
         "payload": payload,
         "serviceKeyId": os.getenv("STATUS_SIGNING_KEY_ID", "STATUS_KEY_1"),
         "signatureAlgorithm": "Ed25519",
+    }
+    canonical = json.dumps(
+        signed_fields, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode("utf-8")
+    signature = key.sign(canonical)
+    return {
+        **signed_fields,
         "signature": base64.urlsafe_b64encode(signature).rstrip(b"=").decode(),
     }
 
