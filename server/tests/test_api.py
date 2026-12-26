@@ -10,6 +10,7 @@ from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives import serialization
+from cryptography.exceptions import InvalidSignature
 
 from app.db import Base
 from app.main import app, get_db, digest_token
@@ -94,7 +95,7 @@ def test_register_check_redeem_and_reject_second_terminal_use(client):
     tampered_canonical = json.dumps(
         tampered_fields, sort_keys=True, separators=(",", ":"), ensure_ascii=False
     ).encode("utf-8")
-    with pytest.raises(Exception):
+    with pytest.raises(InvalidSignature):
         private_key_public.verify(signature, tampered_canonical)
 
     redemption = {
