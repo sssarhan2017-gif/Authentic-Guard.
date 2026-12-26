@@ -15,6 +15,7 @@ import android.widget.TextView;
 
 import com.authenticguard.app.security.DocumentVerificationService;
 import com.authenticguard.app.security.LocalScanHistory;
+import com.authenticguard.app.security.TrustedIssuerKeyRegistry;
 import com.authenticguard.app.security.SignedDocumentEnvelope;
 import com.google.zxing.integration.android.IntentIntegrator;
 import com.google.zxing.integration.android.IntentResult;
@@ -150,8 +151,7 @@ public class MainActivity extends Activity {
             return;
         }
 
-        DocumentVerificationService service = new DocumentVerificationService(
-                keyId -> null /* No issuer keys are provisioned in this build. */);
+        DocumentVerificationService service = new DocumentVerificationService(TrustedIssuerKeyRegistry.empty());
         DocumentVerificationService.Result result = service.verify(value);
 
         LocalScanHistory.ScanRecord record = scanHistory.record(envelope.getDocumentId());
