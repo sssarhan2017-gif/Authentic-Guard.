@@ -14,7 +14,7 @@ from sqlalchemy.pool import StaticPool
 
 from app.db import Base
 from app.main import app, get_db, digest_token
-from app.models import Issuer, IssuerKey, Terminal
+from app.models import Issuer, IssuerKey, Terminal, TerminalIssuer
 
 
 @pytest.fixture()
@@ -40,6 +40,7 @@ def client(monkeypatch):
         db.add(IssuerKey(issuer_id="ORG_01", key_id="ISSUER_KEY_1",
                          public_key_pem=issuer_public_pem, active=1))
         db.add(Terminal(terminal_id="TERM_01", token_sha256=digest_token(terminal_token), active=1))
+        db.add(TerminalIssuer(terminal_id="TERM_01", issuer_id="ORG_01"))
         db.commit()
 
     def override_get_db():
@@ -235,3 +236,22 @@ def test_invalid_issuer_credentials_are_rejected(client):
         headers={"Authorization": "Bearer invalid-token"},
     )
     assert response.status_code == 403
+
+
+def test_terminal_cannot_redeem_for_unassigned_issuer(client):
+    from app.models import Issuer
+    from app.main import get_db
+    # The terminal is explicitly scoped to ORG_01 only.
+    response = client.post(
+        "/v1/documents/redeem",
+        json={
+            "issuerId": "ORG_02",
+            "documentId": "INV-UNAUTHORIZED",
+            "envelopeHash": "a" * 64,
+            "terminalId": "TERM_01",
+            "idempotencyKey": "redeem-unauthorized-0001",
+        },
+        headers={"Authorization": f"Bearer {client.terminal_token}"},
+    )
+    assert response.status_code == 403
+    assert response.json()["detail"] == "Terminal is not authorized for this issuer"

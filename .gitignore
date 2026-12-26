@@ -1,0 +1,7 @@
+# Android signing material - never commit
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.base64
+local.properties

@@ -18,7 +18,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .db import Base, SessionLocal, engine
-from .models import AuditEvent, Document, Issuer, IssuerKey, Redemption, Terminal
+from .models import AuditEvent, Document, Issuer, IssuerKey, Redemption, Terminal, TerminalIssuer
 
 app = FastAPI(title="Authentic Guard Status Service", version="0.1.0")
 Base.metadata.create_all(bind=engine)
@@ -213,6 +213,12 @@ def redeem_document(body: RedeemRequest, authorization: str | None = Header(defa
     terminal = authenticate_terminal(authorization, db)
     if terminal.terminal_id != body.terminalId:
         raise HTTPException(status_code=403, detail="Token is not authorized for this terminal")
+    scope = db.scalar(select(TerminalIssuer).where(
+        TerminalIssuer.terminal_id == terminal.terminal_id,
+        TerminalIssuer.issuer_id == body.issuerId,
+    ))
+    if scope is None:
+        raise HTTPException(status_code=403, detail="Terminal is not authorized for this issuer")
     previous = db.scalar(select(Redemption).where(Redemption.idempotency_key == body.idempotencyKey))
     if previous is not None:
         if (previous.issuer_id, previous.document_id, previous.envelope_hash, previous.terminal_id) != (
