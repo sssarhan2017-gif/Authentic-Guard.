@@ -39,15 +39,16 @@ public final class LocalScanHistory {
         return applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    /** Records a verified envelope, scoped to its issuer, on this device. */
-    public synchronized ScanRecord record(String issuerKeyId, String documentId) {
-        if (issuerKeyId == null || issuerKeyId.isEmpty()
+    /** Records a verified envelope by stable issuer identity, independent of key rotation. */
+    public synchronized ScanRecord record(String issuerId, String issuerKeyId, String documentId) {
+        if (issuerId == null || issuerId.isEmpty()
+                || issuerKeyId == null || issuerKeyId.isEmpty()
                 || documentId == null || documentId.isEmpty()) {
             return new ScanRecord(false, 0L, 0L, 0);
         }
         final String key;
         try {
-            key = PREFIX + sha256(issuerKeyId + "|" + documentId);
+            key = PREFIX + sha256(issuerId + "|" + documentId);
         } catch (NoSuchAlgorithmException exception) {
             return new ScanRecord(false, 0L, 0L, 0);
         }
