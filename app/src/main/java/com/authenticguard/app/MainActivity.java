@@ -178,13 +178,15 @@ public class MainActivity extends Activity {
                         issuerId, envelope.getKeyId(), envelope.getDocumentId());
                 if (!record.isSaved()) {
                     message.append("\nتعذر حفظ سجل المستند الموثق محليًا؛ تحقق من مساحة الجهاز.");
+                    resultColor = Color.rgb(166, 105, 25);
                 } else if (record.getPreviousCount() > 0) {
                     message.append("\nتنبيه: سبق التحقق من هذا المستند على هذا الجهاز ")
                             .append(record.getPreviousCount()).append(" مرة. هذا لا يكشف استخدامه على أجهزة أخرى.");
+                    resultColor = Color.rgb(166, 105, 25);
                 } else {
                     message.append("\nتم حفظ أول تحقق صحيح لهذا المستند على هذا الجهاز.");
+                    resultColor = Color.rgb(35, 120, 70);
                 }
-                resultColor = Color.rgb(35, 120, 70);
             }
         } else if (result == DocumentVerificationService.Result.INVALID_SIGNATURE) {
             message.append("النتيجة: التوقيع غير صحيح؛ قد تكون البيانات عُدّلت.");
