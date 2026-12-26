@@ -10,12 +10,13 @@ from sqlalchemy import select
 
 from app.db import Base, SessionLocal, engine
 from app.main import digest_token
-from app.models import Issuer, IssuerKey, Terminal
+from app.models import Issuer, IssuerKey, Terminal, TerminalIssuer
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--issuer-id")
     parser.add_argument("--terminal-id")
+    parser.add_argument("--terminal-issuer-id", dest="terminal_issuer_id", help="Required issuer scope for a terminal")
     parser.add_argument("--issuer-key-id")
     parser.add_argument("--issuer-public-key-pem")
     args = parser.parse_args()
@@ -23,6 +24,8 @@ def main():
         parser.error("Provide exactly one of --issuer-id or --terminal-id")
     if args.issuer_id and (not args.issuer_key_id or not args.issuer_public_key_pem):
         parser.error("Issuer provisioning requires --issuer-key-id and --issuer-public-key-pem")
+    if args.terminal_id and not args.terminal_issuer_id:
+        parser.error("Terminal provisioning requires --issuer-id to bind it to one issuer")
     if args.terminal_id and (args.issuer_key_id or args.issuer_public_key_pem):
         parser.error("Issuer key options are not valid for terminal provisioning")
 
@@ -51,11 +54,14 @@ def main():
                              public_key_pem=public_key_pem, active=1))
             identity_type, identity = "issuer", args.issuer_id
         else:
+            if db.get(Issuer, args.terminal_issuer_id) is None:
+                parser.error("Terminal issuer scope does not identify an existing issuer")
             if db.get(Terminal, args.terminal_id):
                 parser.error("Terminal already exists; do not silently rotate credentials")
             if db.scalar(select(Terminal).where(Terminal.token_sha256 == token_hash)):
                 parser.error("Credential collision; retry")
             db.add(Terminal(terminal_id=args.terminal_id, token_sha256=token_hash, active=1))
+            db.add(TerminalIssuer(terminal_id=args.terminal_id, issuer_id=args.terminal_issuer_id))
             identity_type, identity = "terminal", args.terminal_id
         db.commit()
 

@@ -25,6 +25,13 @@ class Terminal(Base):
     token_sha256: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     active: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
 
+class TerminalIssuer(Base):
+    __tablename__ = "terminal_issuers"
+    __table_args__ = (UniqueConstraint("terminal_id", "issuer_id", name="uq_terminal_issuer_scope"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    terminal_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    issuer_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+
 class Document(Base):
     __tablename__ = "documents"
     __table_args__ = (UniqueConstraint("issuer_id", "document_id", name="uq_document_identity"),)
