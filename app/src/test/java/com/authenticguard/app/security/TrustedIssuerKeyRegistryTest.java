@@ -39,6 +39,22 @@ public class TrustedIssuerKeyRegistryTest {
     }
 
     @Test
+    public void rotatedKeysCanShareOneStableIssuerIdentity() throws Exception {
+        Map<String, TrustedIssuerKeyRegistry.TrustedIssuerKey> supplied = new HashMap<>();
+        supplied.put("KEY_OLD", new TrustedIssuerKeyRegistry.TrustedIssuerKey(
+                "ORG_01", issuerKey().getPublic().getEncoded()));
+        supplied.put("KEY_NEW", new TrustedIssuerKeyRegistry.TrustedIssuerKey(
+                "ORG_01", issuerKey().getPublic().getEncoded()));
+
+        TrustedIssuerKeyRegistry registry =
+                TrustedIssuerKeyRegistry.fromTrustedIssuers(supplied);
+
+        assertEquals("ORG_01", registry.findTrustedIssuerId("KEY_OLD"));
+        assertEquals("ORG_01", registry.findTrustedIssuerId("KEY_NEW"));
+        assertNull(registry.findTrustedIssuerId("UNKNOWN_KEY"));
+    }
+
+    @Test
     public void emptyRegistryNeverTrustsAnIssuer() {
         assertEquals(0, TrustedIssuerKeyRegistry.empty().size());
         assertNull(TrustedIssuerKeyRegistry.empty().findTrustedPublicKey("ISSUER-01"));
