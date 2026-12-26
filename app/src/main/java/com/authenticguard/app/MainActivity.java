@@ -24,6 +24,7 @@ public class MainActivity extends Activity {
     private TextView status;
     private EditText scannedPayload;
     private LocalScanHistory scanHistory;
+    private TrustedIssuerKeyRegistry trustedIssuerRegistry;
 
     private int dp(float value) {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
@@ -54,6 +55,7 @@ public class MainActivity extends Activity {
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         scanHistory = new LocalScanHistory(this);
+        trustedIssuerRegistry = TrustedIssuerKeyRegistry.empty();
 
         int navy = Color.rgb(19, 39, 67);
         int blue = Color.rgb(31, 91, 150);
@@ -151,7 +153,7 @@ public class MainActivity extends Activity {
             return;
         }
 
-        DocumentVerificationService service = new DocumentVerificationService(TrustedIssuerKeyRegistry.empty());
+        DocumentVerificationService service = new DocumentVerificationService(trustedIssuerRegistry);
         DocumentVerificationService.Result result = service.verify(value);
 
         StringBuilder message = new StringBuilder();
@@ -167,7 +169,10 @@ public class MainActivity extends Activity {
             resultColor = Color.rgb(166, 105, 25);
         } else if (result == DocumentVerificationService.Result.VALID_SIGNATURE) {
             message.append("النتيجة: التوقيع صحيح.");
-            LocalScanHistory.ScanRecord record = scanHistory.record(envelope.getKeyId(), envelope.getDocumentId());
+            String issuerId = trustedIssuerRegistry.findTrustedIssuerId(envelope.getKeyId());
+            LocalScanHistory.ScanRecord record = issuerId == null
+                    ? new LocalScanHistory.ScanRecord(false, 0L, 0L, 0)
+                    : scanHistory.record(issuerId, envelope.getKeyId(), envelope.getDocumentId());
             if (!record.isSaved()) {
                 message.append("\nتعذر حفظ سجل المستند الموثق محليًا؛ تحقق من مساحة الجهاز.");
             } else if (record.getPreviousCount() > 0) {
