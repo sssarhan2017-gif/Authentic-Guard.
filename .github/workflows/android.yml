@@ -1,4 +1,5 @@
 name: Android APK
+# CI validates central status integration on its feature branch.
 
 on:
   push:
