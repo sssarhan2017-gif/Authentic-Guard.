@@ -1,6 +1,7 @@
 $ErrorActionPreference = "Stop"
 Set-StrictMode -Version Latest
 
+# Compatible with Windows PowerShell 5.1 and PowerShell 7.
 # Creates the permanent Android release key locally. Never commit these files.
 $alias = "authentic-guard-release"
 $keystore = Join-Path (Get-Location) "authentic-guard-release.jks"
@@ -17,6 +18,7 @@ $secure = Read-Host "Choose a strong keystore/key password (12+ characters)" -As
 $confirm = Read-Host "Repeat password" -AsSecureString
 $b1 = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
 $b2 = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($confirm)
+$sha = $null
 try {
     $plain = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($b1)
     $again = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($b2)
@@ -41,8 +43,11 @@ try {
     $b64 = [Convert]::ToBase64String($bytes)
     [IO.File]::WriteAllText($base64File, $b64, [Text.Encoding]::ASCII)
     $decoded = [Convert]::FromBase64String([IO.File]::ReadAllText($base64File))
-    $hashOriginal = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($bytes))
-    $hashDecoded = [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData($decoded))
+
+    # Use APIs available in Windows PowerShell 5.1 (.NET Framework).
+    $sha = [Security.Cryptography.SHA256]::Create()
+    $hashOriginal = [BitConverter]::ToString($sha.ComputeHash($bytes)).Replace("-", "")
+    $hashDecoded = [BitConverter]::ToString($sha.ComputeHash($decoded)).Replace("-", "")
     if ($hashOriginal -ne $hashDecoded) {
         Remove-Item $base64File -Force -ErrorAction SilentlyContinue
         throw "Base64 round-trip verification failed."
@@ -58,6 +63,7 @@ try {
 }
 finally {
     Remove-Item Env:STORE_PASS -ErrorAction SilentlyContinue
+    if ($sha) { $sha.Dispose() }
     if ($b1 -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b1) }
     if ($b2 -ne [IntPtr]::Zero) { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($b2) }
     $plain = $null
