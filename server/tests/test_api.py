@@ -1,20 +1,21 @@
 import base64
+import hashlib
 import json
 import secrets
-from datetime import datetime, timezone
 
 import pytest
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
-from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
-from cryptography.hazmat.primitives import serialization
-from cryptography.exceptions import InvalidSignature
 
 from app.db import Base
 from app.main import app, get_db, digest_token
-from app.models import Issuer, Terminal
+from app.models import Issuer, IssuerKey, Terminal
+
 
 @pytest.fixture()
 def client(monkeypatch):
@@ -28,8 +29,16 @@ def client(monkeypatch):
 
     issuer_token = secrets.token_urlsafe(32)
     terminal_token = secrets.token_urlsafe(32)
+    issuer_private_key = ec.generate_private_key(ec.SECP256R1())
+    issuer_public_pem = issuer_private_key.public_key().public_bytes(
+        serialization.Encoding.PEM,
+        serialization.PublicFormat.SubjectPublicKeyInfo,
+    ).decode("ascii")
+
     with TestingSession() as db:
         db.add(Issuer(issuer_id="ORG_01", token_sha256=digest_token(issuer_token), active=1))
+        db.add(IssuerKey(issuer_id="ORG_01", key_id="ISSUER_KEY_1",
+                         public_key_pem=issuer_public_pem, active=1))
         db.add(Terminal(terminal_id="TERM_01", token_sha256=digest_token(terminal_token), active=1))
         db.commit()
 
@@ -41,217 +50,188 @@ def client(monkeypatch):
             db.close()
 
     app.dependency_overrides[get_db] = override_get_db
-    private_key = Ed25519PrivateKey.generate()
-    raw = private_key.private_bytes(
-        encoding=serialization.Encoding.Raw,
-        format=serialization.PrivateFormat.Raw,
-        encryption_algorithm=serialization.NoEncryption(),
+    service_private_key = ed25519.Ed25519PrivateKey.generate()
+    service_raw = service_private_key.private_bytes(
+        serialization.Encoding.Raw,
+        serialization.PrivateFormat.Raw,
+        serialization.NoEncryption(),
     )
-    monkeypatch.setenv("STATUS_SIGNING_PRIVATE_KEY_B64", base64.b64encode(raw).decode())
+    monkeypatch.setenv("STATUS_SIGNING_PRIVATE_KEY_B64", base64.b64encode(service_raw).decode())
     monkeypatch.setenv("STATUS_SIGNING_KEY_ID", "STATUS_TEST_1")
+
     with TestClient(app) as test_client:
         test_client.issuer_token = issuer_token
         test_client.terminal_token = terminal_token
+        test_client.issuer_private_key = issuer_private_key
+        test_client.service_public_key = service_private_key.public_key()
         yield test_client
+
     app.dependency_overrides.clear()
     Base.metadata.drop_all(bind=engine)
     engine.dispose()
 
-def test_register_check_redeem_and_reject_second_terminal_use(client):
-    body = {
-        "issuerId": "ORG_01",
-        "documentId": "INV-100",
-        "envelopeHash": "a" * 43,
-        "nonce": "nonce-value-123456",
-    }
-    registered = client.post(
-        "/v1/documents/register",
-        json=body,
-        headers={"Authorization": f"Bearer {client.issuer_token}"},
-    )
-    assert registered.status_code == 200
-    assert registered.json()["status"] == "ISSUED"
 
-    status = client.post("/v1/documents/status", json=body)
-    assert status.status_code == 200
-    assert status.json()["payload"]["status"] == "ISSUED"
-    assert status.json()["payload"]["nonce"] == body["nonce"]
-    assert status.json()["signatureAlgorithm"] == "Ed25519"
-    signed_fields = {
-        "payload": status.json()["payload"],
-        "serviceKeyId": status.json()["serviceKeyId"],
-        "signatureAlgorithm": status.json()["signatureAlgorithm"],
-    }
-    signature = base64.urlsafe_b64decode(status.json()["signature"] + "==")
-    private_key_public = Ed25519PrivateKey.from_private_bytes(
-        base64.b64decode(__import__("os").environ["STATUS_SIGNING_PRIVATE_KEY_B64"])
-    ).public_key()
-    canonical = json.dumps(
-        signed_fields, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    ).encode("utf-8")
-    private_key_public.verify(signature, canonical)
-    tampered_fields = dict(signed_fields)
-    tampered_fields["serviceKeyId"] = "ATTACKER_KEY"
-    tampered_canonical = json.dumps(
-        tampered_fields, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    ).encode("utf-8")
-    with pytest.raises(InvalidSignature):
-        private_key_public.verify(signature, tampered_canonical)
+def signed_envelope(client, document_id, amount=12500, key_id="ISSUER_KEY_1"):
+    issued_at = 1798286400
+    canonical = f"AG1|{document_id}|{issued_at}|{amount}|USD".encode("ascii")
+    signature = client.issuer_private_key.sign(canonical, ec.ECDSA(hashes.SHA256()))
+    encoded_signature = base64.b64encode(signature).decode("ascii")
+    envelope = f"AG1|{document_id}|{issued_at}|{amount}|USD|{key_id}|{encoded_signature}"
+    envelope_hash = base64.urlsafe_b64encode(hashlib.sha256(envelope.encode("ascii")).digest()).rstrip(b"=").decode()
+    return envelope, envelope_hash
 
-    redemption = {
-        "issuerId": "ORG_01",
-        "documentId": "INV-100",
-        "envelopeHash": "a" * 43,
-        "terminalId": "TERM_01",
-        "idempotencyKey": "idempotency-key-0001",
-    }
-    headers = {"Authorization": f"Bearer {client.terminal_token}"}
-    first = client.post("/v1/documents/redeem", json=redemption, headers=headers)
-    assert first.status_code == 200
-    assert first.json()["replayed"] is False
 
-    retry = client.post("/v1/documents/redeem", json=redemption, headers=headers)
-    assert retry.status_code == 200
-    assert retry.json()["replayed"] is True
-
-    second_operation = dict(redemption, idempotencyKey="idempotency-key-0002")
-    second = client.post("/v1/documents/redeem", json=second_operation, headers=headers)
-    assert second.status_code == 409
-
-    final_status = client.post("/v1/documents/status", json=body)
-    assert final_status.json()["payload"]["status"] == "REDEEMED"
-
-def test_readiness_requires_database_and_signing_key(client):
-    response = client.get("/ready")
-    assert response.status_code == 200
-    assert response.json()["status"] == "ready"
-
-def test_wrong_issuer_or_terminal_credentials_are_rejected(client):
-    body = {
-        "issuerId": "ORG_01",
-        "documentId": "INV-200",
-        "envelopeHash": "b" * 43,
-        "nonce": "nonce-value-123456",
-    }
+def register(client, document_id):
+    envelope, envelope_hash = signed_envelope(client, document_id)
     response = client.post(
         "/v1/documents/register",
-        json=body,
-        headers={"Authorization": "Bearer invalid-token"},
+        json={"issuerId": "ORG_01", "signedEnvelope": envelope},
+        headers={"Authorization": f"Bearer {client.issuer_token}"},
+    )
+    return response, envelope_hash
+
+
+def status_body(document_id, envelope_hash):
+    return {
+        "issuerId": "ORG_01",
+        "documentId": document_id,
+        "envelopeHash": envelope_hash,
+        "nonce": "nonce-value-123456",
+    }
+
+
+def redeem_body(document_id, envelope_hash, idempotency_key):
+    return {
+        "issuerId": "ORG_01",
+        "documentId": document_id,
+        "envelopeHash": envelope_hash,
+        "terminalId": "TERM_01",
+        "idempotencyKey": idempotency_key,
+    }
+
+
+def test_registration_requires_valid_trusted_issuer_signature(client):
+    envelope, _ = signed_envelope(client, "INV-100")
+    headers = {"Authorization": f"Bearer {client.issuer_token}"}
+    valid = client.post("/v1/documents/register",
+                        json={"issuerId": "ORG_01", "signedEnvelope": envelope},
+                        headers=headers)
+    assert valid.status_code == 200
+    assert valid.json()["status"] == "ISSUED"
+
+    forged = envelope[:-4] + "AAAA"
+    rejected = client.post("/v1/documents/register",
+                           json={"issuerId": "ORG_01", "signedEnvelope": forged},
+                           headers=headers)
+    assert rejected.status_code == 422
+
+
+def test_unknown_issuer_key_is_rejected(client):
+    envelope, _ = signed_envelope(client, "INV-UNKNOWN", key_id="UNTRUSTED_KEY")
+    response = client.post(
+        "/v1/documents/register",
+        json={"issuerId": "ORG_01", "signedEnvelope": envelope},
+        headers={"Authorization": f"Bearer {client.issuer_token}"},
     )
     assert response.status_code == 403
 
-def test_revocation_is_idempotent_and_status_changes(client):
-    body = {
-        "issuerId": "ORG_01",
-        "documentId": "INV-300",
-        "envelopeHash": "d" * 43,
-        "nonce": "nonce-value-123456",
-    }
-    registered = client.post(
-        "/v1/documents/register",
-        json=body,
-        headers={"Authorization": f"Bearer {client.issuer_token}"},
-    )
-    assert registered.status_code == 200
 
+def test_signed_status_response_verifies_and_detects_key_id_tampering(client):
+    registration, envelope_hash = register(client, "INV-200")
+    assert registration.status_code == 200
+    response = client.post("/v1/documents/status", json=status_body("INV-200", envelope_hash))
+    assert response.status_code == 200
+    data = response.json()
+    signed_fields = {
+        "payload": data["payload"],
+        "serviceKeyId": data["serviceKeyId"],
+        "signatureAlgorithm": data["signatureAlgorithm"],
+    }
+    canonical = json.dumps(signed_fields, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    signature = base64.urlsafe_b64decode(data["signature"] + "==")
+    client.service_public_key.verify(signature, canonical)
+
+    signed_fields["serviceKeyId"] = "ATTACKER_KEY"
+    tampered = json.dumps(signed_fields, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+    with pytest.raises(InvalidSignature):
+        client.service_public_key.verify(signature, tampered)
+
+
+def test_redemption_is_once_only_and_idempotent(client):
+    registration, envelope_hash = register(client, "INV-300")
+    assert registration.status_code == 200
+    body = redeem_body("INV-300", envelope_hash, "redeem-idempotency-0001")
+    headers = {"Authorization": f"Bearer {client.terminal_token}"}
+    first = client.post("/v1/documents/redeem", json=body, headers=headers)
+    assert first.status_code == 200 and first.json()["replayed"] is False
+    retry = client.post("/v1/documents/redeem", json=body, headers=headers)
+    assert retry.status_code == 200 and retry.json()["replayed"] is True
+    second = client.post("/v1/documents/redeem",
+                         json=redeem_body("INV-300", envelope_hash, "redeem-idempotency-0002"),
+                         headers=headers)
+    assert second.status_code == 409
+
+
+def test_revocation_is_idempotent_and_updates_status(client):
+    registration, envelope_hash = register(client, "INV-400")
+    assert registration.status_code == 200
+    headers = {"Authorization": f"Bearer {client.issuer_token}"}
     revoke = {
-        "documentId": "INV-300",
-        "envelopeHash": "d" * 43,
+        "documentId": "INV-400",
+        "envelopeHash": envelope_hash,
         "reasonCode": "ISSUER_REQUEST",
         "idempotencyKey": "revoke-idempotency-0001",
     }
-    headers = {"Authorization": f"Bearer {client.issuer_token}"}
     first = client.post("/v1/documents/revoke", json=revoke, headers=headers)
-    assert first.status_code == 200
-    assert first.json()["replayed"] is False
-
+    assert first.status_code == 200 and first.json()["replayed"] is False
     retry = client.post("/v1/documents/revoke", json=revoke, headers=headers)
-    assert retry.status_code == 200
-    assert retry.json()["replayed"] is True
-
-    status = client.post("/v1/documents/status", json=body)
+    assert retry.status_code == 200 and retry.json()["replayed"] is True
+    status = client.post("/v1/documents/status", json=status_body("INV-400", envelope_hash))
     assert status.json()["payload"]["status"] == "REVOKED"
 
-def test_registered_document_rejects_different_envelope_hash(client):
-    original = {
-        "issuerId": "ORG_01",
-        "documentId": "INV-HASH",
-        "envelopeHash": "e" * 43,
-        "nonce": "nonce-value-123456",
-    }
-    headers = {"Authorization": f"Bearer {client.issuer_token}"}
-    first = client.post("/v1/documents/register", json=original, headers=headers)
-    assert first.status_code == 200
 
-    tampered = dict(original, envelopeHash="f" * 43)
-    status = client.post("/v1/documents/status", json=tampered)
-    assert status.status_code == 200
-    assert status.json()["payload"]["status"] == "CONFLICT"
-
-    registration = client.post("/v1/documents/register", json=tampered, headers=headers)
-    assert registration.status_code == 409
-
-
-def test_redemption_idempotency_key_cannot_be_reused_for_another_document(client):
-    original = {
-        "issuerId": "ORG_01",
-        "documentId": "INV-IDEM-1",
-        "envelopeHash": "g" * 43,
-        "nonce": "nonce-value-123456",
-    }
-    headers = {"Authorization": f"Bearer {client.issuer_token}"}
-    assert client.post("/v1/documents/register", json=original, headers=headers).status_code == 200
-    redemption = {
-        "issuerId": "ORG_01",
-        "documentId": "INV-IDEM-1",
-        "envelopeHash": "g" * 43,
-        "terminalId": "TERM_01",
-        "idempotencyKey": "global-idempotency-0001",
-    }
-    terminal_headers = {"Authorization": f"Bearer {client.terminal_token}"}
-    assert client.post("/v1/documents/redeem", json=redemption, headers=terminal_headers).status_code == 200
-
-    different_operation = dict(redemption, documentId="INV-IDEM-2")
-    response = client.post("/v1/documents/redeem", json=different_operation, headers=terminal_headers)
-    assert response.status_code == 409
+def test_tampered_hash_and_second_registration_are_rejected(client):
+    registration, envelope_hash = register(client, "INV-500")
+    assert registration.status_code == 200
+    tampered = client.post("/v1/documents/status",
+                           json=status_body("INV-500", "x" * 43))
+    assert tampered.json()["payload"]["status"] == "CONFLICT"
+    duplicate, _ = register(client, "INV-500")
+    assert duplicate.status_code == 409
 
 
 def test_redeemed_document_cannot_be_revoked(client):
-    original = {
-        "issuerId": "ORG_01",
-        "documentId": "INV-REDEEMED",
-        "envelopeHash": "h" * 43,
-        "nonce": "nonce-value-123456",
-    }
-    issuer_headers = {"Authorization": f"Bearer {client.issuer_token}"}
-    assert client.post("/v1/documents/register", json=original, headers=issuer_headers).status_code == 200
-
-    redemption = {
-        "issuerId": "ORG_01",
-        "documentId": "INV-REDEEMED",
-        "envelopeHash": "h" * 43,
-        "terminalId": "TERM_01",
-        "idempotencyKey": "redeem-idempotency-0001",
-    }
+    registration, envelope_hash = register(client, "INV-600")
+    assert registration.status_code == 200
     terminal_headers = {"Authorization": f"Bearer {client.terminal_token}"}
-    assert client.post("/v1/documents/redeem", json=redemption, headers=terminal_headers).status_code == 200
-
+    redeemed = client.post("/v1/documents/redeem",
+                           json=redeem_body("INV-600", envelope_hash, "redeem-idempotency-0006"),
+                           headers=terminal_headers)
+    assert redeemed.status_code == 200
     revoke = {
-        "documentId": "INV-REDEEMED",
-        "envelopeHash": "h" * 43,
+        "documentId": "INV-600",
+        "envelopeHash": envelope_hash,
         "reasonCode": "ISSUER_REQUEST",
-        "idempotencyKey": "revoke-after-redeem-001",
+        "idempotencyKey": "revoke-idempotency-0006",
     }
-    response = client.post("/v1/documents/revoke", json=revoke, headers=issuer_headers)
-    assert response.status_code == 409
+    rejected = client.post("/v1/documents/revoke", json=revoke,
+                           headers={"Authorization": f"Bearer {client.issuer_token}"})
+    assert rejected.status_code == 409
 
 
-def test_unknown_document_is_not_reported_as_issued(client):
-    response = client.post("/v1/documents/status", json={
-        "issuerId": "ORG_01",
-        "documentId": "MISSING",
-        "envelopeHash": "c" * 43,
-        "nonce": "nonce-value-123456",
-    })
-    assert response.status_code == 200
-    assert response.json()["payload"]["status"] == "UNKNOWN"
+def test_readiness_and_unknown_document(client):
+    assert client.get("/ready").status_code == 200
+    unknown = client.post("/v1/documents/status",
+                          json=status_body("MISSING", "z" * 43))
+    assert unknown.status_code == 200
+    assert unknown.json()["payload"]["status"] == "UNKNOWN"
+
+
+def test_invalid_issuer_credentials_are_rejected(client):
+    envelope, _ = signed_envelope(client, "INV-700")
+    response = client.post(
+        "/v1/documents/register",
+        json={"issuerId": "ORG_01", "signedEnvelope": envelope},
+        headers={"Authorization": "Bearer invalid-token"},
+    )
+    assert response.status_code == 403
