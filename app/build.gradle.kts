@@ -6,6 +6,11 @@ val releaseKeystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
 val releaseKeystorePassword = System.getenv("ANDROID_KEYSTORE_PASSWORD")
 val releaseKeyAlias = System.getenv("ANDROID_KEY_ALIAS")
 val releaseKeyPassword = System.getenv("ANDROID_KEY_PASSWORD")
+val debugKeystorePath = System.getenv("DEBUG_KEYSTORE_PATH")
+val debugKeystorePassword = System.getenv("DEBUG_KEYSTORE_PASSWORD")
+val debugKeyAlias = System.getenv("DEBUG_KEY_ALIAS")
+val debugKeyPassword = System.getenv("DEBUG_KEY_PASSWORD")
+val hasPersistentDebugSigning = listOf(debugKeystorePath, debugKeystorePassword, debugKeyAlias, debugKeyPassword).all { !it.isNullOrBlank() }
 val statusServiceUrl = System.getenv("STATUS_SERVICE_URL") ?: ""
 val statusServiceKeyId = System.getenv("STATUS_SERVICE_KEY_ID") ?: ""
 val statusServicePublicKeyB64 = System.getenv("STATUS_SERVICE_PUBLIC_KEY_B64") ?: ""
@@ -41,6 +46,12 @@ android {
     // through protected CI environment variables.
     signingConfigs {
         getByName("debug") {
+            if (hasPersistentDebugSigning) {
+                storeFile = file(requireNotNull(debugKeystorePath))
+                storePassword = requireNotNull(debugKeystorePassword)
+                keyAlias = requireNotNull(debugKeyAlias)
+                keyPassword = requireNotNull(debugKeyPassword)
+            }
             enableV1Signing = true
             enableV2Signing = true
         }
