@@ -10,6 +10,15 @@ class Issuer(Base):
     token_sha256: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
     active: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
 
+class IssuerKey(Base):
+    __tablename__ = "issuer_keys"
+    __table_args__ = (UniqueConstraint("issuer_id", "key_id", name="uq_issuer_key_id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    issuer_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    key_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    public_key_pem: Mapped[str] = mapped_column(Text, nullable=False)
+    active: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
+
 class Terminal(Base):
     __tablename__ = "terminals"
     terminal_id: Mapped[str] = mapped_column(String(64), primary_key=True)
