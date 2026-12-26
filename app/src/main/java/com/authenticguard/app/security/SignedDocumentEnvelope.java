@@ -126,4 +126,9 @@ public final class SignedDocumentEnvelope {
     public String getKeyId() { return keyId; }
     public byte[] getSignature() { return signature.clone(); }
     public byte[] getCanonicalPayload() { return canonicalPayload.clone(); }
+    public String toWireValue() {
+        return "AG1|" + documentId + "|" + issuedAtEpochSeconds + "|" + amountMinorUnits
+                + "|" + currency + "|" + keyId + "|"
+                + android.util.Base64.encodeToString(signature, android.util.Base64.NO_WRAP);
+    }
 }
