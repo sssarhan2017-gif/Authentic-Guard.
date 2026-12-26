@@ -10,7 +10,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from fastapi import Depends, FastAPI, Header, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -97,6 +97,15 @@ class RevokeRequest(BaseModel):
 @app.get("/health")
 def health():
     return {"service": "authentic-guard-status", "status": "ok"}
+
+@app.get("/ready")
+def readiness(db: Session = Depends(get_db)):
+    try:
+        db.execute(text("SELECT 1"))
+        service_signing_key()
+    except Exception:
+        raise HTTPException(status_code=503, detail="Service dependencies are not ready")
+    return {"service": "authentic-guard-status", "status": "ready"}
 
 @app.post("/v1/documents/status")
 def document_status(body: StatusRequest, db: Session = Depends(get_db)):
