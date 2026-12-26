@@ -4,7 +4,7 @@ This is a runnable backend implementation for a **single authoritative service d
 
 ## Capabilities
 
-- Register a document under an authenticated issuer.
+- Register a document only after verifying its ECDSA/SHA-256 signature against an active issuer public key trusted by the server.
 - Check current status with a nonce-bound Ed25519-signed response.
 - Atomically redeem a document once, with idempotent retries.
 - Revoke an issued document with an auditable event.
@@ -37,6 +37,12 @@ Generate the service public key for client pinning using the same private key by
 
 The Compose file binds the API only to `127.0.0.1`; it is intentionally not exposed directly to the public internet. Use a URL-safe password (letters, numbers, hyphen, underscore) to avoid URL-encoding errors in the PostgreSQL connection string.
 
+## Registering a trusted issuer signing key
+
+The issuer signing public key must be independently authenticated before provisioning. Export it in PEM SubjectPublicKeyInfo format and provide it to the one-time operator tool along with the issuer identity and key ID. The tool stores the public key and prints a one-time API bearer token; it never stores the issuer private key. The issuer private key remains in the issuer's secure signing environment.
+
+Registration accepts the signed QR envelope itself. The service parses the exact AG1 fields, verifies the signature over the canonical first five fields using ECDSA/SHA-256, and only then registers the SHA-256 URL-safe hash of the complete envelope. The public status/redeem APIs use that complete-envelope hash.
+
 ## Bootstrap credentials
 
 Create a one-off admin provisioning script or insert issuer and terminal token hashes through a controlled operator process before use. Store only SHA-256 hashes of high-entropy random bearer tokens in the database. Give each issuer and terminal a different token. Do not expose registration or provisioning endpoints publicly.
@@ -44,7 +50,7 @@ Create a one-off admin provisioning script or insert issuer and terminal token h
 ## Endpoints
 
 - `GET /health`
-- `POST /v1/documents/register` — issuer bearer token
+- `POST /v1/documents/register` — issuer bearer token and `{issuerId, signedEnvelope}`
 - `POST /v1/documents/status` — signed public status response
 - `POST /v1/documents/redeem` — terminal bearer token
 - `POST /v1/documents/revoke` — issuer bearer token
