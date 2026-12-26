@@ -14,6 +14,17 @@ keytool -help
 java -version
 ```
 
+## إنشاء المفتاح باستخدام سكربت Windows الجاهز
+
+يوجد سكربت PowerShell داخل المشروع باسم `scripts/create_release_keystore.ps1`. بعد تنزيل المشروع إلى كمبيوترك، افتح PowerShell في مجلد المشروع وشغّله بهذا الأمر:
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+.\scripts\create_release_keystore.ps1
+```
+
+هذا التغيير في سياسة التنفيذ مؤقت لنافذة PowerShell الحالية فقط. يطلب السكربت كلمة المرور بشكل مخفي، ويتحقق من تطابقها، ويرفض الكتابة فوق ملف مفتاح موجود، ثم يتحقق من المفتاح ومن سلامة ملف Base64. لا ترسل أيًا من الملفين أو كلمة المرور في المحادثة.
+
 ## إنشاء المفتاح مرة واحدة
 
 نفّذ:
