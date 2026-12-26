@@ -120,6 +120,11 @@ def test_register_check_redeem_and_reject_second_terminal_use(client):
     final_status = client.post("/v1/documents/status", json=body)
     assert final_status.json()["payload"]["status"] == "REDEEMED"
 
+def test_readiness_requires_database_and_signing_key(client):
+    response = client.get("/ready")
+    assert response.status_code == 200
+    assert response.json()["status"] == "ready"
+
 def test_wrong_issuer_or_terminal_credentials_are_rejected(client):
     body = {
         "issuerId": "ORG_01",
