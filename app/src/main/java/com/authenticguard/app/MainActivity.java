@@ -167,7 +167,7 @@ public class MainActivity extends Activity {
             resultColor = Color.rgb(166, 105, 25);
         } else if (result == DocumentVerificationService.Result.VALID_SIGNATURE) {
             message.append("النتيجة: التوقيع صحيح.");
-            LocalScanHistory.ScanRecord record = scanHistory.record(envelope.getDocumentId());
+            LocalScanHistory.ScanRecord record = scanHistory.record(envelope.getKeyId(), envelope.getDocumentId());
             if (!record.isSaved()) {
                 message.append("\nتعذر حفظ سجل المستند الموثق محليًا؛ تحقق من مساحة الجهاز.");
             } else if (record.getPreviousCount() > 0) {
