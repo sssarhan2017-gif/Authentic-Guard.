@@ -191,8 +191,19 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: android-debug-latest
-          name: Authentic Guard - Latest Android Debug Build
-          body: Automated debug build for testing only. Not a production release.
+          name: Authentic Guard - Android Debug Test Build
+          body: Automated debug build for testing only. Not a production release. Do not use this package as the production installation.
           files: app/build/outputs/apk/debug/app-debug.apk
+          overwrite_files: true
+          make_latest: false
+
+      - name: Publish signed production release
+        if: steps.release_signing.outputs.ready == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: android-release-latest
+          name: Authentic Guard - Signed Android Release
+          body: Signed release build. Install and upgrade only with the same persistent signing key.
+          files: app/build/outputs/apk/release/app-release.apk
           overwrite_files: true
           make_latest: true
